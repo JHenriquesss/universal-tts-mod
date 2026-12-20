@@ -12,10 +12,12 @@ import tts_engines  # noqa: E402
 class FakePipeline:
     created = []
 
-    def __init__(self, lang="a", model="fp32", g2p="misaki", onnx_dir=None):
+    def __init__(self, lang="a", model="fp32", g2p="misaki", onnx_dir=None, provider=None):
         self.lang = lang
         self.model = model
         self.g2p_mode = g2p
+        self.provider = provider
+        self.active_provider = "CPUExecutionProvider"
         self.lang_changes = []
         self.calls = []
         FakePipeline.created.append(self)

@@ -118,7 +118,7 @@ class KokoroEngine(TTSEngine):
 
     ENGINE_LABEL = "Kokoro ONNX Engine"
 
-    def __init__(self, lang="a", model=None, g2p=None):
+    def __init__(self, lang="a", model=None, g2p=None, provider=None):
         super().__init__()
         self.audio_queue = queue.Queue()
         self.stop_flag = False
@@ -130,7 +130,7 @@ class KokoroEngine(TTSEngine):
 
         try:
             _log_engine(f"Inicializando Kokoro ONNX (modelo={self.onnx_model}, pronuncia={self.onnx_g2p}, lang={lang})...")
-            self.pipeline = OnnxPipeline(lang=lang, model=self.onnx_model, g2p=self.onnx_g2p)
+            self.pipeline = OnnxPipeline(lang=lang, model=self.onnx_model, g2p=self.onnx_g2p, provider=provider)
             self.lang = lang
             self.samplerate = 24000
 
@@ -154,7 +154,8 @@ class KokoroEngine(TTSEngine):
 
             # Descarta os buffers mortos do carregamento antes do jogo precisar da RAM.
             trim_working_set()
-            _log_engine(f"{self.ENGINE_LABEL} carregada com sucesso.")
+            active_ep = getattr(self.pipeline, "active_provider", "CPUExecutionProvider")
+            _log_engine(f"{self.ENGINE_LABEL} carregada com sucesso (provider={active_ep}).")
         except Exception as e:
             _log_engine(f"Erro ao carregar Kokoro: {e}")
             self.load_error = str(e) or type(e).__name__

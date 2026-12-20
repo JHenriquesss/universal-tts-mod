@@ -2,7 +2,7 @@
 
 ## Trunk
 - Command: `python -m unittest discover -s tests`
-- Latest evidence: `Ran 492 tests in 15.0s OK` (2026-12-19, after ONNX lightness optimization (`allow_spinning=0`, CPU arena opt-in), OutputStream reuse, in-memory LRU session cache, 300s idle trim, Ren'Py hook/lifecycle hardening, and RPG Maker launcher parity).
+- Latest evidence: `Ran 493 tests in 15.0s OK` (2026-12-20, after re-enabling ONNX CPU arena with `kSameAsRequested` + periodic/long-segment shrinkage, adding auto `CUDAExecutionProvider` with CPU fallback, and splitting overly long comma/semicolon clauses).
 - Batch script: `run_tests.bat` wraps cleaner + integration tests but trunk evidence uses direct unittest discovery.
 - The recorded count is asserted by `tests/test_wiki_state.py` against the real discovery count, so this page cannot silently go stale.
 - The recorded count is the count of the **committed** trunk: copy it from the output of
