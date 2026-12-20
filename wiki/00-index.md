@@ -1,6 +1,6 @@
 # LLM Wiki Index
 
-Ren'Py TTS mod: game-side Ren'Py script sends dialogue over local socket to Kokoro backend. Runtime is Kokoro-only; tests use mock backend. Current state: safe startup/lifecycle, TTS-only installer, smoke check, manifest-verified `renpy-tts-mod-1.0.0.zip`, final release checklist.
+Universal TTS Mod (Ren'Py, Unity, RPG Maker MZ, Falcom ED6): game-side clients send dialogue over a local TCP socket to a shared Kokoro-82M ONNX Runtime backend (auto CUDA GPU with CPU fallback). Runtime is Kokoro-only; tests use mock backend. Current state: safe startup/lifecycle, TTS-only installer, smoke check, manifest-verified `renpy-tts-mod-1.0.0.zip`, final release checklist.
 
 ## Contents
 - [[01-architecture.md#architecture]] — runtime shape, module roles, decisions.
@@ -19,4 +19,4 @@ Ren'Py TTS mod: game-side Ren'Py script sends dialogue over local socket to Koko
 - Always-on rules: no `CLAUDE.md`; project has `GEMINI.md` engineering guidance.
 
 ---
-last-consolidated: 2026-06-07, sessions: 1
+last-consolidated: 2026-12-20, sessions: 1

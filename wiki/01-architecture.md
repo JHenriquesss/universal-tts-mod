@@ -35,7 +35,7 @@
 - `install_tts_mod.py --game-folder <folder>` copies same payload into detected game root; default excludes choice overlay.
 - `release_manifest.py --check` verifies payload sources exist without mutating game folders.
 - `release_manifest.py --archive <zip>` writes zip entries exactly matching manifest destinations; `--archive` without value writes default `renpy-tts-mod-1.0.0.zip`.
-- Generated release artifact: `renpy-tts-mod-1.0.0.zip`; TTS-only; verified entries `game/text_cleaner.py`, `game/tts_engines.py`, `game/tts_mod.rpy`, `game/tts_protocol.py`, `game/tts_server.py`, `run_backend.bat`.
+- Generated release artifact: `renpy-tts-mod-1.0.0.zip`; TTS-only; verified entries match `release_manifest.py` (`game/tts_mod.rpy`, `game/tts_client_*.py`, `game/tts_server.py`, `game/tts_engines.py`, `game/tts_onnx_pipeline.py`, `game/text_cleaner.py`, `game/tts_protocol.py`, `run_backend.bat`, `JOGAR_COM_TTS.bat`, `jogar.bat`).
 - Final release checklist in README requires full suite, `smoke_check.py`, `release_manifest.py --check`, `release_manifest.py --archive`, exact manifest-content guarantee, artifact exclusions.
 - Choice overlay files only if using choice-hint feature: `choice_hints_core.py`, `zzz_mod_choice_consequences.rpy`, generated hints.
 - Tests enforce no `renpy_mod/__pycache__`, `*.pyc`, `*.log`, or `tts_ready.txt` artifacts.

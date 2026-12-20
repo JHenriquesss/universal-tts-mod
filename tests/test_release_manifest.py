@@ -141,6 +141,17 @@ class TestReleaseManifest(unittest.TestCase):
                 names = set(archive.namelist())
             self.assertEqual({entry.destination.replace(os.sep, "/") for entry in build_release_manifest()}, names)
 
+    def test_committed_release_archive_matches_manifest_entries(self):
+        from release_manifest import build_release_manifest, default_archive_path
+
+        expected = {entry.destination.replace(os.sep, "/") for entry in build_release_manifest()}
+        self.assertIn("game/tts_onnx_pipeline.py", expected)
+        archive_path = default_archive_path(ROOT_DIR)
+        if os.path.exists(archive_path):
+            with zipfile.ZipFile(archive_path) as archive:
+                names = set(archive.namelist())
+            self.assertEqual(expected, names)
+
 
 if __name__ == "__main__":
     unittest.main()

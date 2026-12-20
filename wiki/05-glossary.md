@@ -3,16 +3,22 @@
 ## Runtime Terms
 - `tts_mod.rpy`: Ren'Py game-side integration script.
 - `tts_server.py`: Python TCP backend that cleans/speaks received text.
-- `KokoroEngine`: supported TTS runtime engine.
+- `KokoroEngine`: supported TTS runtime engine (`renpy_mod/tts_engines.py`).
+- `OnnxPipeline`: ONNX Runtime Kokoro-82M wrapper (`renpy_mod/tts_onnx_pipeline.py`) with sentence/clause splitting, misaki/espeak G2P, and auto CUDA/CPU provider selection.
 - `MockEngine`: test-only fake engine selected by `TTS_ENGINE=mock`.
 - `TTS_PORT`: socket port env/config value; default `5050`.
 - `TTS_LOG_DIR`: backend log/status output directory; tests point this to tempdir.
 - `TTS_VOICE`: default Kokoro voice config, initially `af_heart`.
+- `TTS_ONNX_PROVIDER`: provider override (`auto`, `cuda`, `cpu`); mirrors `onnx_provider` in `tts_config.json`.
+- `TTS_THREADS`: CPU intra-op thread cap override for `CPUExecutionProvider`.
 
 ## Protocol Terms
 - `STOP`: socket command; stop playback/clear queued speech.
-- `SET_SPEED:<value>`: socket command; update speed in worker.
+- `SET_SPEED:<value>`: socket command; update speed in worker (clamped `0.5`–`2.0`).
 - `SET_VOICE:<voice>`: socket command; update voice in worker.
+- `SET_LANG:<lang>`: socket command; update synthesis language in worker (e.g. `en`, `pt-br`).
+- `HELLO`: socket command; asks backend for its `HELLO:<instance-token>` identity.
+- `PLAYBACK_DONE`: server-to-client message emitted when a dialogue line finishes playing (drives auto-advance).
 - `QUIT`: socket command; backend exits.
 - Text line: any other non-empty cleaned line; queued for speech.
 

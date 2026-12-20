@@ -2,7 +2,7 @@
 
 ## Trunk
 - Command: `python -m unittest discover -s tests`
-- Latest evidence: `Ran 493 tests in 15.0s OK` (2026-12-20, after re-enabling ONNX CPU arena with `kSameAsRequested` + periodic/long-segment shrinkage, adding auto `CUDAExecutionProvider` with CPU fallback, and splitting overly long comma/semicolon clauses).
+- Latest evidence: `Ran 494 tests in 15.0s OK` (2026-12-20, after refreshing README/wiki documentation, regenerating `renpy-tts-mod-1.0.0.zip`, and adding a manifest guard for the committed release archive).
 - Batch script: `run_tests.bat` wraps cleaner + integration tests but trunk evidence uses direct unittest discovery.
 - The recorded count is asserted by `tests/test_wiki_state.py` against the real discovery count, so this page cannot silently go stale.
 - The recorded count is the count of the **committed** trunk: copy it from the output of
