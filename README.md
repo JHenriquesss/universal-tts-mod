@@ -55,33 +55,46 @@ Each backend instance binds the port exclusively. When another instance is alrea
 
 ## Installation
 
-### Automatic Installer (Recommended)
+### 1. First-Time Setup (Shared Runtime & Model)
 
-Run the universal installer on any game folder:
+Run `instalar.bat` once from the repository root to create the lightweight shared ONNX Runtime environment in `%LOCALAPPDATA%\UniversalKokoroTTS\runtime` and download the Kokoro-82M model (`kokoro-v1.0.onnx` and `voices-v1.0.bin`) into `%LOCALAPPDATA%\UniversalKokoroTTS\onnx` (without PyTorch).
+
+### 2. Install Into a Game (Automatic Installer — Recommended)
+
+Run `INSTALAR_TTS_MOD.bat` or run the universal installer on any game folder:
 
 ```bat
 python install_tts_mod.py --game-folder "path\to\GameFolder"
 ```
 
 The installer detects whether the game is **Ren'Py**, **Unity**, **RPG Maker MZ**, or **Falcom (Trails in the Sky)** automatically:
-- **Ren'Py**: Copies `.rpy` scripts into `game/` and helper backend.
+- **Ren'Py**: Copies `.rpy` scripts, client modules, backend files into `game/`, and root launchers (`run_backend.bat`, `JOGAR_COM_TTS.bat`, `jogar.bat`).
 - **Unity**: Installs **BepInEx 5** framework and `KokoroTtsPlugin.dll` into `BepInEx/plugins/`.
-- **RPG Maker MZ**: Copies backend and launcher, installs `TTSModMZ.js` in `js/plugins/`, registers the plugin in `js/plugins.js`, and configures `voice_map.json`.
-- **Falcom ED6**: Copies the backend and launcher, installs `TextractorCLI.exe` and its runtime in `tts_textractor`, and generates the correct dialogue hook automatically from the installed executable.
+- **RPG Maker MZ**: Copies backend and `JOGAR_COM_TTS.bat` launcher, installs `TTSModMZ.js` in `js/plugins/`, registers the plugin in `js/plugins.js`, and configures `voice_map.json`.
+- **Falcom ED6**: Copies the backend and `JOGAR_COM_TTS.bat` launcher, installs `TextractorCLI.exe` and its runtime in `tts_textractor`, and generates the correct dialogue hook automatically from the installed executable.
 
 ## TTS-Only Install And Run
 
-1. Run `INSTALAR_TTS_MOD.bat` or run:
+1. Run `instalar.bat` once on the machine (if not already set up).
+2. Run `INSTALAR_TTS_MOD.bat` or run:
    ```bat
    python install_tts_mod.py --game-folder "path\to\GameFolder"
    ```
-2. Verify backend with:
+3. Verify backend with:
    ```bat
    python smoke_check.py
    ```
-3. Run `run_backend.bat` in the target game root folder (or use `JOGAR_COM_TTS.bat` on Falcom games).
-4. Launch the game.
-5. In game, press `v` to connect/reconnect (check `game/tts_server.log` if needed).
+4. Launch the game via `JOGAR_COM_TTS.bat` (Ren'Py, RPG Maker MZ, and Falcom ED6) or run `run_backend.bat` in the target game root folder and launch the game manually.
+5. In game (Ren'Py), press `v` to connect/reconnect (check `game/tts_server.log` if needed).
+
+### In-Game Hotkeys (Ren'Py)
+
+| Key | Action |
+|---|---|
+| `V` | Connect / reconnect to the TTS backend |
+| `A` | Toggle auto-advance when TTS finishes speaking |
+| `T` or `M` | Mute / unmute TTS audio (stops backend while muted) |
+| `+` / `-` | Adjust speech speed (bounded between `0.5x` and `2.0x`) |
 
 For the Falcom ED6 games, the same installation and launcher workflow applies to:
 
@@ -103,22 +116,27 @@ The Falcom bridge does not use the Windows clipboard. It receives only the priva
 
 The backend runs the Kokoro-82M model on **ONNX Runtime**, without PyTorch, and is tuned to share the PC with the game and other heavy programs:
 
-- Synthesis runs on the CPU and uses about a quarter of the logical cores (at most 4). Override with `TTS_THREADS=<n>`.
-- The process runs at below-normal priority. Set `TTS_PRIORITY=normal` to turn this off.
-- Idle RAM goes back to Windows after loading and after 30 seconds without speech.
-- `instalar.bat` creates a shared lightweight runtime in `%LOCALAPPDATA%\UniversalKokoroTTS\runtime` and downloads the model (`kokoro-v1.0.onnx`, ~310 MB, plus `voices-v1.0.bin`) into `%LOCALAPPDATA%\UniversalKokoroTTS\onnx` (or `TTS_ONNX_DIR`). The Ren'Py client and `run_backend.bat` use that runtime before any global Python.
+- **Automatic GPU acceleration (NVIDIA CUDA) with CPU fallback**: When `onnxruntime-gpu` and the CUDA 13 runtime DLLs are installed in the shared runtime, `OnnxPipeline` automatically uses `CUDAExecutionProvider` (capped at 1 GB VRAM via `gpu_mem_limit`, `cudnn_conv_algo_search="DEFAULT"`). If CUDA is unavailable or fails to initialize, it falls back seamlessly to `CPUExecutionProvider`.
+  - To enable GPU acceleration in an existing shared runtime (NVIDIA GPUs with recent drivers):
+    ```bat
+    "%LOCALAPPDATA%\UniversalKokoroTTS\runtime\Scripts\python.exe" -m pip install --upgrade onnxruntime-gpu nvidia-cublas nvidia-cuda-runtime nvidia-cudnn-cu13 nvidia-cufft nvidia-cuda-nvrtc nvidia-nvjitlink
+    ```
+- **CPU tuning**: On CPU, synthesis uses about a quarter of the logical cores (at most 4; override with `TTS_THREADS=<n>`), disables intra-op spin-waiting (`allow_spinning=0`), and uses `kSameAsRequested` arena allocation with periodic/long-segment arena shrinkage to avoid OS page-fault storms and RAM spikes.
+- **Low interference**: The process runs at below-normal priority (`TTS_PRIORITY=normal` to turn this off), reuses a single `sounddevice.OutputStream` across `STOP` events (closed after 15 seconds idle), keeps a bounded in-memory LRU session cache (32 items / 8 MB max, zero `.npy` disk writes during gameplay), and trims idle RAM back to Windows after loading and after 300 seconds (5 minutes) without speech.
+- `instalar.bat` creates the shared lightweight runtime in `%LOCALAPPDATA%\UniversalKokoroTTS\runtime`, cleans up legacy PyTorch leftovers, and downloads the model (`kokoro-v1.0.onnx`, ~310 MB, plus `voices-v1.0.bin`) into `%LOCALAPPDATA%\UniversalKokoroTTS\onnx` (or `TTS_ONNX_DIR`). The Ren'Py client and `run_backend.bat` use that runtime before any global Python.
 - English pronunciation comes from misaki, the same converter the original Kokoro package uses. Other languages use espeak-ng.
 
 ### Optional model settings
 
-In the game's `game` folder, `tts_config.json` can pick another model variant or pronunciation:
+In the game's `game` folder, `tts_config.json` can pick another model variant, pronunciation backend, or execution provider:
 
 ```json
-{"onnx_model": "int8", "onnx_g2p": "misaki"}
+{"onnx_model": "fp32", "onnx_g2p": "misaki", "onnx_provider": "auto"}
 ```
 
 - `onnx_model`: `fp32` (default, original weights) or `int8` (about 200 MB less RAM, slightly lower fidelity). Download `kokoro-v1.0.int8.onnx` from the [kokoro-onnx model release](https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0) into the model folder first.
 - `onnx_g2p`: `misaki` (default) or `espeak` (faster startup, different English pronunciation).
+- `onnx_provider` (or env var `TTS_ONNX_PROVIDER`): `auto` (default — uses CUDA GPU if available, otherwise CPU), `cuda`, or `cpu`.
 
 To compare delay, memory and quality of the variants side by side, run `tools\tts_ab_test.py` with the runtime Python. It writes WAV files and `samples\ab_test\index.html`.
 

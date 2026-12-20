@@ -24,6 +24,15 @@
 | 18 | Wait for backend ready file before socket connect in tests. | Windows connect timing caused transient timeouts/resets; ready status is deterministic backend signal. | Blind connect loop as sole setup synchronization. |
 | 19 | Generate release artifact from manifest, not ad hoc file list. | Ensures zip payload equals tested TTS-only package boundary. | Manual zip creation. |
 
+## 2026-11 to 2026-12
+| Topic | Decision | Why | Alternatives Rejected |
+|---|---|---|---|
+| ONNX migration | Replace PyTorch (`kokoro` / `KPipeline`) with ONNX Runtime (`OnnxPipeline`) in shared `%LOCALAPPDATA%\UniversalKokoroTTS\runtime`. | Eliminated ~2–4 GB PyTorch footprint and heavy startup overhead while preserving `fp32 + misaki` voice quality. | Keeping PyTorch alongside ONNX or switching default to lower-fidelity `int8`. |
+| Repo cleanup | Remove `qwen_voice_pro/`, dead `renpy_mod/tts_state.py`, and per-game one-off scripts in `tools/`. | Reduced maintenance noise; `extract_menu_hints_generic.py` covers choice hints for any game. | Keeping unused prototypes in main branch. |
+| Audio & RAM lightness | Reuse `sounddevice.OutputStream` across `STOP` (15s idle close), replace disk `.npy` cache with in-memory LRU (32 items / 8 MB), raise `IDLE_TRIM_SECONDS` to `300s`, add `TCP_NODELAY`, make save-compat hook idempotent. | Eliminated repeated WASAPI stream open/close hitches, disk I/O jitter, frequent OS page-out/in stalls, and stacked save-load wrappers. | Reopening audio stream per line or caching `.npy` files on disk. |
+| CPU arena & shrinkage | Re-enable ONNX CPU mem arena (`kSameAsRequested`) with `allow_spinning=0` and periodic/long-segment `memory.enable_memory_arena_shrinkage="cpu:0"`. | Disabling CPU arena caused ~204M page faults (`VirtualAlloc`/`VirtualFree` per sentence) and system-wide lag; arena + shrinkage cut faults 55x–123x while bounding RAM. | Leaving `enable_cpu_mem_arena=False` or unbounded default arena. |
+| Optional/auto GPU | Auto-select `CUDAExecutionProvider` (`cudnn_conv_algo_search="DEFAULT"`, 1 GB `gpu_mem_limit`) when `onnxruntime-gpu` + CUDA 13 DLLs are present, with automatic CPU fallback and `TTS_ONNX_PROVIDER`/`onnx_provider` override. | Cuts synthesis latency 4x–7x and CPU load ~15x on NVIDIA GPUs while staying zero-config on CPU-only machines. | `onnxruntime-directml` (crashed with `80070057` on Kokoro 1D grouped `ConvTranspose`) or `"HEURISTIC"` cuDNN search (2.3s spikes). |
+
 ## Cross-Refs
 - Architecture: [[01-architecture.md#architecture]]
 - Phases: [[03-phases.md#phases]]
