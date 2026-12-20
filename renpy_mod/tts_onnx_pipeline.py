@@ -30,7 +30,12 @@ ONNX_DIR_PARTS = ("UniversalKokoroTTS", "onnx")
 ONNX_MODEL_FILES = {"int8": "kokoro-v1.0.int8.onnx", "fp32": "kokoro-v1.0.onnx"}
 ONNX_VOICES_FILE = "voices-v1.0.bin"
 ONNX_G2P_MODES = ("misaki", "espeak")
+ONNX_PROVIDER_MODES = ("auto", "cpu", "gpu", "cuda")
 ONNX_SPEED_RANGE = (MIN_SPEED, MAX_SPEED)
+CUDA_GPU_MEM_LIMIT_BYTES = 1024 * 1024 * 1024
+MAX_CLAUSE_CHARS = 140
+CPU_ARENA_SHRINK_INTERVAL = 16
+CPU_ARENA_SHRINK_MIN_TOKENS = 120
 # Lang code do kokoro -> idioma do espeak-ng (fallback quando nao ha misaki).
 ESPEAK_LANGS = {
     "a": "en-us", "b": "en-gb", "e": "es", "f": "fr-fr", "h": "hi",
@@ -96,10 +101,117 @@ def _make_misaki_g2p(lang):
     return en.G2P(trf=False, british=british, fallback=fallback, unk="")
 
 
+def resolve_onnx_provider(provider=None):
+    """Modo de execucao ONNX: ``auto`` (usa GPU se disponivel), ``cpu`` ou ``cuda``/``gpu``."""
+    raw = str(provider or os.environ.get("TTS_ONNX_PROVIDER") or "auto").strip().lower()
+    if raw not in ONNX_PROVIDER_MODES:
+        return "auto"
+    return raw
+
+
+def _split_long_clause(re_mod, sentence, max_chars=MAX_CLAUSE_CHARS):
+    """Quebra frases muito longas em pausas intermediarias (`,`, `;`, `:`) para reduzir atraso."""
+    if len(sentence) <= max_chars:
+        return [sentence]
+    pieces = [p.strip() for p in re_mod.split(r"(?<=[,;:])\s+", sentence) if p.strip()]
+    if len(pieces) <= 1:
+        return [sentence]
+    merged, buf = [], ""
+    for piece in pieces:
+        if not buf:
+            buf = piece
+        elif len(buf) + 1 + len(piece) <= max_chars:
+            buf = buf + " " + piece
+        else:
+            merged.append(buf)
+            buf = piece
+    if buf:
+        merged.append(buf)
+    return merged
+
+
+def _attach_cpu_arena_shrinkage(rt, session):
+    """Encolhe a arena de CPU apos frases longas ou periodicamente sem causar page faults por op."""
+    if not hasattr(rt, "RunOptions") or not hasattr(session, "run"):
+        return
+    try:
+        shrink_opts = rt.RunOptions()
+        shrink_opts.add_run_config_entry("memory.enable_memory_arena_shrinkage", "cpu:0")
+    except Exception:
+        return
+    orig_run = session.run
+    counter = [0]
+
+    def _run_with_shrink(output_names, input_feed, run_options=None):
+        counter[0] += 1
+        tokens = input_feed.get("tokens") if isinstance(input_feed, dict) else None
+        token_len = getattr(tokens, "size", 0)
+        use_shrink = run_options is None and (
+            token_len >= CPU_ARENA_SHRINK_MIN_TOKENS or (counter[0] % CPU_ARENA_SHRINK_INTERVAL == 0)
+        )
+        return orig_run(output_names, input_feed, shrink_opts if use_shrink else run_options)
+
+    try:
+        session.run = _run_with_shrink
+    except Exception:
+        pass
+
+
+def _build_onnx_session(rt, model_path, provider_mode):
+    if hasattr(rt, "set_default_logger_severity"):
+        try:
+            rt.set_default_logger_severity(3)
+        except Exception:
+            pass
+    options = rt.SessionOptions()
+    options.intra_op_num_threads = resolve_cpu_threads(os.environ.get("TTS_THREADS"))
+    options.inter_op_num_threads = 1
+    # Arena ativa evita milhoes de page faults (VirtualAlloc/Free por op); allow_spinning=0 evita busy-wait.
+    options.enable_cpu_mem_arena = True
+    options.enable_mem_pattern = True
+    if hasattr(options, "add_session_config_entry"):
+        try:
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        except Exception:
+            pass
+
+    cpu_provider = ("CPUExecutionProvider", {"arena_extend_strategy": "kSameAsRequested"})
+    available = rt.get_available_providers() if hasattr(rt, "get_available_providers") else ["CPUExecutionProvider"]
+    want_cuda = provider_mode != "cpu" and "CUDAExecutionProvider" in available
+
+    if want_cuda:
+        if hasattr(rt, "preload_dlls"):
+            try:
+                rt.preload_dlls(cuda=True, cudnn=True, msvc=True)
+            except Exception as exc:
+                _log_engine(f"Aviso ao pre-carregar DLLs CUDA: {exc}")
+        cuda_provider = (
+            "CUDAExecutionProvider",
+            {
+                "arena_extend_strategy": "kSameAsRequested",
+                "cudnn_conv_algo_search": "DEFAULT",
+                "gpu_mem_limit": CUDA_GPU_MEM_LIMIT_BYTES,
+            },
+        )
+        try:
+            session = rt.InferenceSession(model_path, sess_options=options, providers=[cuda_provider, cpu_provider])
+            active = session.get_providers() if hasattr(session, "get_providers") else ["CUDAExecutionProvider"]
+            if "CUDAExecutionProvider" in active:
+                return session, "CUDAExecutionProvider"
+            _attach_cpu_arena_shrinkage(rt, session)
+            return session, "CPUExecutionProvider"
+        except Exception as exc:
+            _log_engine(f"CUDAExecutionProvider indisponivel ({exc}); usando CPUExecutionProvider.")
+
+    session = rt.InferenceSession(model_path, sess_options=options, providers=[cpu_provider])
+    _attach_cpu_arena_shrinkage(rt, session)
+    return session, "CPUExecutionProvider"
+
+
 class OnnxPipeline(object):
     """Gera o audio frase a frase: ``pipeline(text, voice, speed, split_pattern)``."""
 
-    def __init__(self, lang="a", model="fp32", g2p="misaki", onnx_dir=None):
+    def __init__(self, lang="a", model="fp32", g2p="misaki", onnx_dir=None, provider=None):
         import re
         import numpy as np
         import onnxruntime as rt
@@ -116,20 +228,9 @@ class OnnxPipeline(object):
                     f"Arquivo do modelo Kokoro ausente: {path}. Rode o instalar.bat para baixar o modelo."
                 )
 
-        options = rt.SessionOptions()
-        options.intra_op_num_threads = resolve_cpu_threads(os.environ.get("TTS_THREADS"))
-        options.inter_op_num_threads = 1
-        # Evita o crescimento permanente de ~200 MB da arena de CPU em frases longas
-        # (opt-in via TTS_ONNX_ARENA=1) e desliga o busy-spinning para nao disputar CPU com o jogo.
-        use_arena = str(os.environ.get("TTS_ONNX_ARENA", "")).strip().lower() in ("1", "true", "yes")
-        options.enable_cpu_mem_arena = use_arena
-        options.enable_mem_pattern = use_arena
-        if hasattr(options, "add_session_config_entry"):
-            try:
-                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
-            except Exception:
-                pass
-        session = rt.InferenceSession(model_path, sess_options=options, providers=["CPUExecutionProvider"])
+        provider_mode = resolve_onnx_provider(provider)
+        session, active_provider = _build_onnx_session(rt, model_path, provider_mode)
+        self.active_provider = active_provider
         self.kokoro = Kokoro.from_session(session, voices_path)
         self.model = model
         self.g2p_mode = g2p
@@ -185,10 +286,12 @@ class OnnxPipeline(object):
         low, high = ONNX_SPEED_RANGE
         speed = min(high, max(low, float(speed)))
         parts = self._re.split(split_pattern, text) if split_pattern else [text]
-        for sentence in parts:
-            sentence = sentence.strip()
-            if not sentence:
+        for raw_sentence in parts:
+            raw_sentence = raw_sentence.strip()
+            if not raw_sentence:
                 continue
-            audio = self._sentence_audio(sentence, style, speed)
-            if audio is not None and len(audio):
-                yield sentence, None, audio
+            clauses = _split_long_clause(self._re, raw_sentence) if split_pattern else [raw_sentence]
+            for sentence in clauses:
+                audio = self._sentence_audio(sentence, style, speed)
+                if audio is not None and len(audio):
+                    yield sentence, None, audio

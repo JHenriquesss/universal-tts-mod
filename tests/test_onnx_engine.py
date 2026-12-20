@@ -63,8 +63,8 @@ class OnnxPipelineTest(unittest.TestCase):
         class FakeOptions:
             intra_op_num_threads = 0
             inter_op_num_threads = 0
-            enable_cpu_mem_arena = True
-            enable_mem_pattern = True
+            enable_cpu_mem_arena = False
+            enable_mem_pattern = False
 
             def __init__(self):
                 self.config_entries = {}
@@ -72,49 +72,102 @@ class OnnxPipelineTest(unittest.TestCase):
             def add_session_config_entry(self, key, value):
                 self.config_entries[key] = value
 
+        class FakeRunOptions:
+            def __init__(self):
+                self.config_entries = {}
+
+            def add_run_config_entry(self, key, value):
+                self.config_entries[key] = value
+
+        class FakeSession:
+            def __init__(self, providers):
+                self._providers = [p[0] if isinstance(p, tuple) else p for p in providers]
+                self.run_calls = []
+
+            def get_providers(self):
+                return list(self._providers)
+
+            def run(self, output_names, input_feed, run_options=None):
+                self.run_calls.append(run_options)
+                return []
+
+        self.available_providers = ["CPUExecutionProvider"]
+        self.preload_calls = []
+        self.severity_calls = []
+        self.fail_cuda_once = False
+
         def fake_session(path, sess_options=None, providers=None):
             test.sessions.append((path, sess_options, providers))
-            return object()
+            prov_names = [p[0] if isinstance(p, tuple) else p for p in (providers or [])]
+            if test.fail_cuda_once and "CUDAExecutionProvider" in prov_names:
+                test.fail_cuda_once = False
+                raise RuntimeError("CUDA init failed")
+            return FakeSession(providers or ["CPUExecutionProvider"])
 
         fake_rt = types.ModuleType("onnxruntime")
         fake_rt.SessionOptions = FakeOptions
+        fake_rt.RunOptions = FakeRunOptions
         fake_rt.InferenceSession = fake_session
+        fake_rt.get_available_providers = lambda: list(test.available_providers)
+        fake_rt.preload_dlls = lambda **kw: test.preload_calls.append(kw)
+        fake_rt.set_default_logger_severity = lambda lvl: test.severity_calls.append(lvl)
         fake_ko = types.ModuleType("kokoro_onnx")
         fake_ko.Kokoro = FakeKokoro
         patcher = mock.patch.dict(sys.modules, {"onnxruntime": fake_rt, "kokoro_onnx": fake_ko})
         patcher.start()
         self.addCleanup(patcher.stop)
-        env = mock.patch.dict(os.environ, {"TTS_THREADS": "2"})
+        env = mock.patch.dict(os.environ, {"TTS_THREADS": "2", "TTS_LOG_DIR": self.tmp.name})
         env.start()
         self.addCleanup(env.stop)
 
-    def _pipeline(self, g2p="misaki", lang="a"):
+    def _pipeline(self, g2p="misaki", lang="a", provider=None):
         import tts_onnx_pipeline
         with mock.patch.object(tts_onnx_pipeline, "_make_misaki_g2p", lambda lang: FakeG2P() if lang in ("a", "b") else None):
-            return tts_engines.OnnxPipeline(lang=lang, model="int8", g2p=g2p, onnx_dir=self.tmp.name)
+            return tts_engines.OnnxPipeline(lang=lang, model="int8", g2p=g2p, onnx_dir=self.tmp.name, provider=provider)
 
-    def test_session_uses_cpu_and_the_backend_thread_limit(self):
+    def test_session_uses_cpu_arena_no_spinning_and_thread_limit(self):
         self._pipeline()
         path, options, providers = self.sessions[0]
         self.assertTrue(path.endswith(tts_engines.ONNX_MODEL_FILES["int8"]))
         self.assertEqual(options.intra_op_num_threads, 2)
         self.assertEqual(options.inter_op_num_threads, 1)
-        self.assertEqual(providers, ["CPUExecutionProvider"])
-
-    def test_session_disables_cpu_arena_and_thread_spinning_by_default(self):
-        with mock.patch.dict(os.environ, {"TTS_ONNX_ARENA": ""}):
-            self._pipeline()
-        _path, options, _providers = self.sessions[0]
-        self.assertFalse(options.enable_cpu_mem_arena)
-        self.assertFalse(options.enable_mem_pattern)
-        self.assertEqual(options.config_entries.get("session.intra_op.allow_spinning"), "0")
-
-    def test_session_allows_opting_in_to_cpu_arena(self):
-        with mock.patch.dict(os.environ, {"TTS_ONNX_ARENA": "1"}):
-            self._pipeline()
-        _path, options, _providers = self.sessions[0]
         self.assertTrue(options.enable_cpu_mem_arena)
         self.assertTrue(options.enable_mem_pattern)
+        self.assertEqual(options.config_entries.get("session.intra_op.allow_spinning"), "0")
+        self.assertEqual(providers[0][0], "CPUExecutionProvider")
+        self.assertEqual(providers[0][1].get("arena_extend_strategy"), "kSameAsRequested")
+
+    def test_session_prefers_cuda_when_available_and_honors_cpu_override(self):
+        self.available_providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        pipe = self._pipeline()
+        _path, _options, providers = self.sessions[0]
+        self.assertEqual(providers[0][0], "CUDAExecutionProvider")
+        self.assertEqual(providers[0][1].get("cudnn_conv_algo_search"), "DEFAULT")
+        self.assertEqual(pipe.active_provider, "CUDAExecutionProvider")
+        self.assertTrue(self.preload_calls)
+
+        self.sessions.clear()
+        cpu_pipe = self._pipeline(provider="cpu")
+        self.assertEqual(self.sessions[0][2][0][0], "CPUExecutionProvider")
+        self.assertEqual(cpu_pipe.active_provider, "CPUExecutionProvider")
+
+    def test_session_falls_back_to_cpu_when_cuda_init_fails(self):
+        self.available_providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        self.fail_cuda_once = True
+        pipe = self._pipeline()
+        self.assertEqual(len(self.sessions), 2)
+        self.assertEqual(self.sessions[1][2][0][0], "CPUExecutionProvider")
+        self.assertEqual(pipe.active_provider, "CPUExecutionProvider")
+
+    def test_long_comma_sentence_splits_into_clauses_for_faster_first_audio(self):
+        pipe = self._pipeline()
+        long_line = (
+            "The meeting dragged on forever, my boss kept yelling at everyone in the room, "
+            "and honestly I just want to lie down and forget about everything for a while"
+        )
+        chunks = list(pipe(long_line, voice="af_heart", speed=1.5))
+        self.assertGreaterEqual(len(chunks), 2)
+        self.assertTrue(all(len(text) <= 145 for text, _, _ in chunks))
 
     def test_misaki_phonemes_are_sent_per_sentence_with_clamped_speed(self):
         pipe = self._pipeline()

@@ -195,7 +195,12 @@ def _make_engine(lang, config=None):
     if engine_name == "mock":
         _log("Usando engine mock para testes.")
         return MockEngine()
-    engine = KokoroEngine(lang=lang, model=config.get("onnx_model"), g2p=config.get("onnx_g2p"))
+    engine = KokoroEngine(
+        lang=lang,
+        model=config.get("onnx_model"),
+        g2p=config.get("onnx_g2p"),
+        provider=config.get("onnx_provider"),
+    )
     if engine.pipeline is None:
         # Sem o modelo o backend publicaria READY e o jogo ficaria mudo, achando
         # que esta tudo certo. O main transforma este erro em ERROR| no status.
