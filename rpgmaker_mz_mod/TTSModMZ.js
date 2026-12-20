@@ -58,13 +58,29 @@
             console.log("[TTSModMZ] Initialized successfully.");
         },
 
+        getBaseDirs() {
+            const dirs = [];
+            try {
+                if (typeof process !== "undefined" && typeof process.cwd === "function") {
+                    dirs.push(process.cwd());
+                }
+            } catch (_) {}
+            try {
+                if (typeof process !== "undefined" && process.execPath) {
+                    dirs.push(path.dirname(process.execPath));
+                }
+            } catch (_) {}
+            try {
+                if (typeof __dirname === "string" && __dirname) {
+                    dirs.push(path.join(__dirname, "..", ".."), __dirname);
+                }
+            } catch (_) {}
+            return Array.from(new Set(dirs));
+        },
+
         loadConfig() {
             try {
-                const searchPaths = [
-                    path.join(process.cwd(), "tts_config.json"),
-                    path.join(__dirname, "..", "..", "tts_config.json"),
-                    path.join(__dirname, "tts_config.json")
-                ];
+                const searchPaths = this.getBaseDirs().map(d => path.join(d, "tts_config.json"));
                 for (const p of searchPaths) {
                     if (fs.existsSync(p)) {
                         const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
@@ -85,12 +101,11 @@
 
         loadVoiceMap() {
             try {
-                const searchPaths = [
-                    path.join(process.cwd(), "voice_map.json"),
-                    path.join(process.cwd(), "data", "voice_map.json"),
-                    path.join(__dirname, "..", "..", "voice_map.json"),
-                    path.join(__dirname, "voice_map.json")
-                ];
+                const searchPaths = [];
+                for (const d of this.getBaseDirs()) {
+                    searchPaths.push(path.join(d, "voice_map.json"));
+                    searchPaths.push(path.join(d, "data", "voice_map.json"));
+                }
 
                 for (const p of searchPaths) {
                     if (fs.existsSync(p)) {
@@ -115,6 +130,7 @@
             this.socket = socket;
 
             socket.connect(this.port, this.host, () => {
+                if (typeof socket.setNoDelay === "function") socket.setNoDelay(true);
                 this.connected = true;
                 console.log(`[TTSModMZ] Connected to TTS server at ${this.host}:${this.port}`);
                 if (this.reconnectTimer) {
@@ -272,10 +288,13 @@
 
             try {
                 // Protocol invariant: STOP -> SET_VOICE -> SET_SPEED -> DIALOGUE TEXT
-                this.socket.write("STOP\n");
-                this.socket.write(`SET_VOICE:${voice}\n`);
-                this.socket.write(`SET_SPEED:${this.speed.toFixed(2)}\n`);
-                this.socket.write(`${text}\n`);
+                const payload = [
+                    "STOP\n",
+                    `SET_VOICE:${voice}\n`,
+                    `SET_SPEED:${this.speed.toFixed(2)}\n`,
+                    `${text}\n`,
+                ].join("");
+                this.socket.write(payload);
             } catch (err) {
                 console.error("[TTSModMZ] Socket write error:", err);
             }

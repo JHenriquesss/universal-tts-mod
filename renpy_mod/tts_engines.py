@@ -1,24 +1,16 @@
 import abc
 import atexit
+from collections import OrderedDict
 import os
+import queue
 import sys
 import time
 
 from tts_onnx_pipeline import (
-    DEFAULT_KOKORO_VOICE,
-    ESPEAK_LANGS,
-    KOKORO_V1_VOICES,
-    ONNX_DIR_PARTS,
-    ONNX_G2P_MODES,
-    ONNX_MODEL_FILES,
-    ONNX_SPEED_RANGE,
-    ONNX_VOICES_FILE,
-    OnnxPipeline,
-    _import_misaki,
-    _log_engine,
-    _make_misaki_g2p,
-    resolve_onnx_dir,
-    resolve_onnx_options,
+    DEFAULT_KOKORO_VOICE, ESPEAK_LANGS, KOKORO_V1_VOICES, ONNX_DIR_PARTS,
+    ONNX_G2P_MODES, ONNX_MODEL_FILES, ONNX_SPEED_RANGE, ONNX_VOICES_FILE,
+    OnnxPipeline, _import_misaki, _log_engine, _make_misaki_g2p,
+    resolve_onnx_dir, resolve_onnx_options,
 )
 from tts_protocol import clamp_speed, trim_working_set
 
@@ -30,10 +22,11 @@ DEFAULT_VOICE_MAP = {voice_name: voice_name for voice_name in KOKORO_V1_VOICES}
 # audio antigo sem nenhum aviso.
 MODEL_VERSION = "kokoro-v1.0-onnx"
 
-# Cache efemero da sessao ativa: enxuto durante o jogo (para rollback imediato)
-# e zerado automaticamente a cada inicializacao e encerramento limpo do processo.
-SESSION_CACHE_MAX_FILES = 100
-SESSION_CACHE_MAX_MB = 50
+# Cache efemero em RAM para rollback imediato: enxuto (~8 MB max) e sem escrita
+# de .npy em disco durante a sessao (evita I/O e varredura do antivirus por fala).
+SESSION_CACHE_MAX_FILES = 32
+SESSION_CACHE_MAX_MB = 8
+AUDIO_STREAM_IDLE_SECONDS = 15.0
 _REGISTERED_CACHE_DIRS = set()
 
 
@@ -46,16 +39,16 @@ def get_available_voices(engine=None):
 
 
 def clear_cache_dir(cache_dir, remove_dir_if_empty=False):
-    """Remove todos os artefatos de audio (.npy/.wav) de ``cache_dir`` sem tocar outros arquivos."""
+    """Remove artefatos de audio (.npy/.wav) de ``cache_dir`` sem tocar outros arquivos."""
     if not cache_dir or not os.path.isdir(cache_dir):
         return 0
-    removed_count = 0
+    removed = 0
     try:
         for name in os.listdir(cache_dir):
-            if name.endswith(".npy") or name.endswith(".wav"):
+            if name.endswith((".npy", ".wav")):
                 try:
                     os.remove(os.path.join(cache_dir, name))
-                    removed_count += 1
+                    removed += 1
                 except OSError:
                     pass
         if remove_dir_if_empty and not os.listdir(cache_dir):
@@ -65,7 +58,7 @@ def clear_cache_dir(cache_dir, remove_dir_if_empty=False):
                 pass
     except Exception as exc:
         _log_engine(f"Erro ao limpar cache efemero: {exc}")
-    return removed_count
+    return removed
 
 
 def _register_ephemeral_cache_cleanup(cache_dir):
@@ -99,21 +92,14 @@ class TTSEngine(abc.ABC):
     def _play(self, audio_data, samplerate):
         if self._player:
             self._player(audio_data, samplerate)
-        else:
-            try:
-                import sounddevice as sd
-                sd.stop()
-                sd.play(audio_data, samplerate=samplerate, device=self._default_device_id if self._default_device_id >= 0 else None)
-            except Exception as e:
-                _log_engine(f"Erro na reprodução: {e}")
-                try:
-                    self._cache_device()
-                    sd.play(audio_data, samplerate=samplerate, device=self._default_device_id if self._default_device_id >= 0 else None)
-                except Exception:
-                    try:
-                        sd.play(audio_data, samplerate=samplerate)
-                    except Exception:
-                        pass
+            return
+        try:
+            import sounddevice as sd
+            dev = self._default_device_id if isinstance(self._default_device_id, int) and self._default_device_id >= 0 else None
+            sd.stop()
+            sd.play(audio_data, samplerate=samplerate, device=dev)
+        except Exception as e:
+            _log_engine(f"Erro na reprodução: {e}")
 
     @abc.abstractmethod
     def speak(self, text, voice=None, speed=1.0, cancelled=None):
@@ -134,12 +120,12 @@ class KokoroEngine(TTSEngine):
 
     def __init__(self, lang="a", model=None, g2p=None):
         super().__init__()
-        import queue
-        import threading
         self.audio_queue = queue.Queue()
         self.stop_flag = False
         self.on_playback_done = None
         self.load_error = None
+        self._ram_cache = OrderedDict()
+        self._ram_cache_bytes = 0
         self.onnx_model, self.onnx_g2p = resolve_onnx_options(model, g2p)
 
         try:
@@ -162,6 +148,7 @@ class KokoroEngine(TTSEngine):
                 pass
 
             # Inicializa a thread de playback streaming
+            import threading
             self.play_thread = threading.Thread(target=self._playback_worker, daemon=True)
             self.play_thread.start()
 
@@ -189,17 +176,35 @@ class KokoroEngine(TTSEngine):
             return False
 
     def clear_cache(self, remove_dir_if_empty=False):
+        ram_cache = getattr(self, "_ram_cache", None)
+        if ram_cache is not None:
+            ram_cache.clear()
+            self._ram_cache_bytes = 0
         return clear_cache_dir(getattr(self, "cache_dir", None), remove_dir_if_empty=remove_dir_if_empty)
+
+    def _prune_ram_cache(self, max_files, max_size_mb):
+        ram_cache = getattr(self, "_ram_cache", None)
+        if not ram_cache:
+            return 0
+        max_bytes = max_size_mb * 1024 * 1024
+        removed = 0
+        while ram_cache and (len(ram_cache) > max_files or getattr(self, "_ram_cache_bytes", 0) > max_bytes):
+            _old_key, old_audio = ram_cache.popitem(last=False)
+            self._ram_cache_bytes = max(0, getattr(self, "_ram_cache_bytes", 0) - getattr(old_audio, "nbytes", 0))
+            removed += 1
+        return removed
 
     def clean_cache(self, max_files=SESSION_CACHE_MAX_FILES, max_size_mb=SESSION_CACHE_MAX_MB):
         try:
-            if not getattr(self, "cache_dir", None) or not os.path.isdir(self.cache_dir):
+            if getattr(self, "_ram_cache", None) is not None:
+                return self._prune_ram_cache(max_files, max_size_mb)
+            cache_dir = getattr(self, "cache_dir", None)
+            if not cache_dir or not os.path.isdir(cache_dir):
                 return 0
-            entries = []
-            total_size = 0
-            for name in os.listdir(self.cache_dir):
-                if name.endswith(".npy") or name.endswith(".wav"):
-                    p = os.path.join(self.cache_dir, name)
+            entries, total_size, removed = [], 0, 0
+            for name in os.listdir(cache_dir):
+                if name.endswith((".npy", ".wav")):
+                    p = os.path.join(cache_dir, name)
                     try:
                         st = os.stat(p)
                         entries.append((st.st_mtime, st.st_size, p))
@@ -207,99 +212,106 @@ class KokoroEngine(TTSEngine):
                     except OSError:
                         pass
             max_bytes = max_size_mb * 1024 * 1024
-            removed_count = 0
             if len(entries) > max_files or total_size > max_bytes:
                 entries.sort(key=lambda x: x[0])
-                for mtime, size, p in entries:
-                    if len(entries) - removed_count <= max_files and total_size <= max_bytes:
+                for _mtime, size, p in entries:
+                    if len(entries) - removed <= max_files and total_size <= max_bytes:
                         break
                     try:
                         os.remove(p)
                         total_size -= size
-                        removed_count += 1
+                        removed += 1
                     except OSError:
                         pass
-            return removed_count
+            return removed
         except Exception as e:
             _log_engine(f"Erro na limpeza de cache: {e}")
             return 0
+
+    @staticmethod
+    def _close_stream(stream):
+        if stream is not None:
+            try:
+                stream.stop()
+                stream.close()
+            except Exception:
+                pass
+        return None
+
+    def _ensure_stream(self, sd, stream):
+        if stream is not None:
+            if stream.active:
+                return stream
+            try:
+                stream.start()
+                return stream
+            except Exception:
+                stream = self._close_stream(stream)
+        dev = self._default_device_id if isinstance(self._default_device_id, int) and self._default_device_id >= 0 else None
+        try:
+            stream = sd.OutputStream(samplerate=self.samplerate, channels=1, dtype="float32", device=dev)
+            stream.start()
+            return stream
+        except Exception as dev_err:
+            _log_engine(f"Dispositivo padrão falhou ({dev_err}), atualizando...")
+            self._cache_device()
+            stream = sd.OutputStream(samplerate=self.samplerate, channels=1, dtype="float32", device=None)
+            stream.start()
+            return stream
 
     def _playback_worker(self):
         import sounddevice as sd
         stream = None
         while True:
             try:
-                chunk = self.audio_queue.get()
+                try:
+                    timeout = AUDIO_STREAM_IDLE_SECONDS if stream is not None else None
+                    chunk = self.audio_queue.get(timeout=timeout)
+                except queue.Empty:
+                    stream = self._close_stream(stream)
+                    continue
+
                 if chunk is None:
-                    if stream is not None:
-                        try:
-                            stream.stop()
-                            stream.close()
-                        except Exception:
-                            pass
+                    stream = self._close_stream(stream)
                     break
 
                 if isinstance(chunk, str) and chunk == "STOP":
                     if stream is not None:
                         try:
-                            stream.stop()
-                            stream.close()
+                            if stream.active:
+                                stream.abort()
                         except Exception:
-                            pass
-                        stream = None
+                            stream = self._close_stream(stream)
                     self.audio_queue.task_done()
                     continue
 
                 if isinstance(chunk, str) and chunk == "FINISH_MARKER":
-                    time.sleep(0.15)
-                    if self.on_playback_done:
-                        try:
-                            self.on_playback_done()
-                        except Exception:
-                            pass
-
+                    if not self.stop_flag:
+                        time.sleep(0.15)
+                        if not self.stop_flag and self.on_playback_done:
+                            try:
+                                self.on_playback_done()
+                            except Exception:
+                                pass
                     self.audio_queue.task_done()
                     continue
 
                 if not self.stop_flag:
                     try:
-                        if stream is None or not stream.active:
-                            device_id = self._default_device_id if self._default_device_id >= 0 else None
-                            try:
-                                stream = sd.OutputStream(samplerate=self.samplerate, channels=1, dtype='float32', device=device_id)
-                                stream.start()
-                            except Exception as dev_err:
-                                _log_engine(f"Dispositivo padrão falhou ({dev_err}), tentando atualizar dispositivo...")
-                                self._cache_device()
-                                stream = sd.OutputStream(samplerate=self.samplerate, channels=1, dtype='float32', device=None)
-                                stream.start()
-
-                        # Escreve o chunk em blocos menores para permitir interrupcao rapida
+                        stream = self._ensure_stream(sd, stream)
                         chunk_2d = chunk.reshape(-1, 1)
                         block_size = 2400  # 100ms em 24000Hz
                         for i in range(0, len(chunk_2d), block_size):
                             if self.stop_flag:
                                 break
-                            stream.write(chunk_2d[i:i+block_size])
+                            stream.write(chunk_2d[i:i + block_size])
                     except Exception as e:
                         _log_engine(f"Erro no playback_worker: {e}")
-                        if stream is not None:
-                            try:
-                                stream.stop()
-                                stream.close()
-                            except Exception:
-                                pass
-                            stream = None
+                        stream = self._close_stream(stream)
                 self.audio_queue.task_done()
             except Exception as e:
                 _log_engine(f"Erro no loop do playback_worker: {e}")
-                if stream is not None:
-                    try:
-                        stream.stop()
-                        stream.close()
-                    except Exception:
-                        pass
-                    stream = None
+                stream = self._close_stream(stream)
 
     def stop(self):
         self.stop_flag = True
@@ -313,7 +325,6 @@ class KokoroEngine(TTSEngine):
             self.audio_queue.put("STOP")
         except Exception:
             pass
-        super().stop()
 
     def _get_cache_key(self, text, voice=None, speed=1.0):
         import hashlib
@@ -326,28 +337,38 @@ class KokoroEngine(TTSEngine):
         return hashlib.md5(f"{model_version}_{actual_voice}_{effective_speed:.2f}_{text}".encode("utf-8")).hexdigest()
 
     def _get_from_cache(self, cache_key):
-        cache_file = os.path.join(self.cache_dir, f"{cache_key}.npy")
-        if os.path.isfile(cache_file):
-            try:
-                import numpy as np
-                cached = np.load(cache_file)
-                if len(cached) > 0:
-                    return cached
-            except Exception as e:
-                _log_engine(f"Erro ao ler cache: {e}")
+        ram_cache = getattr(self, "_ram_cache", None)
+        if ram_cache is not None and cache_key in ram_cache:
+            ram_cache.move_to_end(cache_key)
+            cached = ram_cache[cache_key]
+            if len(cached) > 0:
+                return cached
+        cache_dir = getattr(self, "cache_dir", None)
+        if cache_dir:
+            cache_file = os.path.join(cache_dir, f"{cache_key}.npy")
+            if os.path.isfile(cache_file):
+                try:
+                    import numpy as np
+                    cached = np.load(cache_file)
+                    if len(cached) > 0:
+                        return cached
+                except Exception as e:
+                    _log_engine(f"Erro ao ler cache: {e}")
         return None
 
     def _save_to_cache(self, cache_key, audio_data):
-        cache_file = os.path.join(self.cache_dir, f"{cache_key}.npy")
         try:
-            os.makedirs(self.cache_dir, exist_ok=True)
-            import numpy as np
-            np.save(cache_file, audio_data)
+            if getattr(self, "_ram_cache", None) is None:
+                self._ram_cache = OrderedDict()
+                self._ram_cache_bytes = 0
+            old = self._ram_cache.pop(cache_key, None)
+            if old is not None:
+                self._ram_cache_bytes = max(0, self._ram_cache_bytes - getattr(old, "nbytes", 0))
+            self._ram_cache[cache_key] = audio_data
+            self._ram_cache_bytes += getattr(audio_data, "nbytes", 0)
         except Exception as ex:
             _log_engine(f"Erro ao salvar cache: {ex}")
             return
-        # Poda durante a sessao: mantem apenas a janela recente para rollback sem
-        # crescer em disco durante sessoes longas.
         self.clean_cache()
 
     def speak(self, text, voice=None, speed=1.0, cancelled=None):
@@ -372,18 +393,16 @@ class KokoroEngine(TTSEngine):
         if interrupted():
             return False
 
-        # 1. Checagem de Cache em Disco (.tts_cache)
+        # 1. Checagem de cache da sessao (RAM LRU)
         cache_key = self._get_cache_key(text, actual_voice, speed)
         cached_audio = self._get_from_cache(cache_key)
         if cached_audio is not None:
             self.audio_queue.put(cached_audio)
             self.audio_queue.put("FINISH_MARKER")
             print(f"[CACHE HIT] Audio carregado instantaneamente ({actual_voice})")
-            _log_engine(f"[CACHE HIT] {text[:30]}... ({cache_key})")
             return True
 
         print(f"[*] Gerando audio (Voz: {actual_voice}, Speed: {speed})...")
-        _log_engine(f"Kokoro gerando: {text[:30]}...")
 
         try:
             import numpy as np

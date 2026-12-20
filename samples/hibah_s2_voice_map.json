@@ -151,6 +151,8 @@
     "Cirtha": "bf_alice",
     "tha": "af_jessica",
     "Thalae": "af_jessica",
+    "car": "bf_emma",
+    "Carnis": "bf_emma",
 
     "unk": "am_puck",
     "???": "am_puck",
@@ -164,8 +166,6 @@
     "Theodmer": "am_adam",
     "dad": "am_liam",
     "Dad": "am_liam",
-    "car": "bm_george",
-    "Carnis": "bm_george",
     "bel": "bm_george",
     "Beleg": "bm_george",
     "aim": "am_fenrir",

@@ -132,6 +132,28 @@ class TestTTSClientHooks(unittest.TestCase):
     def test_save_compat_hook_ignores_a_script_without_namemap(self):
         install_save_compat_hook(None, config=None, store=None)
 
+    def test_save_compat_hook_is_idempotent_across_repeated_loads(self):
+        class FakeScript(object):
+            def __init__(self):
+                self.namemap = {("a.rpy", 1, 5): "start"}
+
+            def has_label(self, label):
+                return label in self.namemap
+
+            def lookup(self, label):
+                return self.namemap[label]
+
+        script = FakeScript()
+        install_save_compat_hook(script)
+        first_lookup = script.lookup
+        first_has_label = script.has_label
+
+        install_save_compat_hook(script)
+        install_save_compat_hook(script)
+
+        self.assertIs(script.lookup, first_lookup)
+        self.assertIs(script.has_label, first_has_label)
+
     def test_display_hook_reports_the_tts_as_active_while_playing(self):
         class FakeDisplayTTS(object):
             def is_active(self):
@@ -180,6 +202,35 @@ class TestTTSClientAuto(unittest.TestCase):
         self.assertFalse(should_end_interaction(True, True, False, 10.0, 10.1))
         self.assertTrue(should_end_interaction(True, True, False, 0.0, 10.0))
 
+    def test_auto_advance_tick_skips_music_and_screen_polls_when_auto_is_off(self):
+        from tts_client_auto import AutoAdvanceController
+
+        calls = []
+
+        class SpyMusic(object):
+            def get_playing(self, ch):
+                calls.append(("get_playing", ch))
+                return False
+
+            def is_playing(self, ch):
+                calls.append(("is_playing", ch))
+                return False
+
+        class SpyRenpy(object):
+            store = type("Store", (), {"_preferences": FakePreferences(afm_enable=False)})()
+            music = SpyMusic()
+
+            def get_screen(self, name):
+                calls.append(("get_screen", name))
+                return None
+
+            def end_interaction(self, val):
+                calls.append(("end_interaction", val))
+
+        state = FakeState(auto_forward=False)
+        AutoAdvanceController(state, SpyRenpy(), FakePersistent()).tick(now=100.0)
+        self.assertEqual(calls, [])
+
 
 class TestTTSClientCommands(unittest.TestCase):
     def test_send_speed_notifies_and_sends_the_command(self):
@@ -221,6 +272,17 @@ class TestTTSClientCommands(unittest.TestCase):
         speak(state_over, text, "af_heart", "af_heart", lambda s: s, lambda m: None)
 
         self.assertAlmostEqual(state_2x.expected_duration, state_over.expected_duration)
+
+    def test_speak_sends_stop_voice_and_text_in_single_socket_write(self):
+        from renpy_mod.tts_client_speech import speak
+
+        sock = FakeSocket()
+        state = FakeState(speed=1.25, sock=sock)
+
+        speak(state, "Hello there.", "af_heart", "af_heart", lambda s: s, lambda m: None)
+
+        self.assertEqual(len(sock.sent), 1)
+        self.assertEqual(sock.sent[0], b"STOP\nSET_VOICE:af_heart\nHello there.\n")
 
     def test_toggle_auto_syncs_the_preferences_and_saves_the_choice(self):
         messages = []

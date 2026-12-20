@@ -841,6 +841,28 @@ class TestTTSServerCommandHelpers(unittest.TestCase):
         self.assertTrue(status.startswith("ERROR|"), status)
         self.assertIn("Kokoro", status)
 
+    def test_idle_trim_interval_avoids_thrashing_during_short_reading_pauses(self):
+        tts_server = self._import_tts_server()
+        self.assertGreaterEqual(
+            tts_server.IDLE_TRIM_SECONDS,
+            300.0,
+            "EmptyWorkingSet every 30s causes ~100k page faults on normal reading pauses",
+        )
+
+    def test_enqueue_speak_item_releases_dropped_task_and_stays_bounded(self):
+        import queue as py_queue
+        tts_server = self._import_tts_server()
+
+        q = py_queue.Queue(maxsize=1)
+        q.put(("SPEAK", "old", 0))
+        accepted = tts_server._enqueue_speak_item(("SPEAK", "new", 0), target_queue=q, timeout=0.05)
+
+        self.assertTrue(accepted)
+        self.assertEqual(q.unfinished_tasks, 1)
+        self.assertEqual(q.get_nowait(), ("SPEAK", "new", 0))
+        q.task_done()
+        self.assertEqual(q.unfinished_tasks, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

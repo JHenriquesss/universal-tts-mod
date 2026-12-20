@@ -41,11 +41,12 @@ FEMALE_TAGS = [
     "ad", "Adriana", "aleris", "Aleris", "phel", "Phelorna",
     "angryw", "Angry woman", "joy", "Joy", "Astralath",
     "cir", "Cirtha", "tha", "Thalae",
+    "car", "Carnis",
 ]
 
 MALE_TAGS = [
     "unk", "???", "aa", "Aaron", "rasu", "Rasu", "tu", "Turgon",
-    "theo", "Theodmer", "dad", "Dad", "car", "Carnis",
+    "theo", "Theodmer", "dad", "Dad",
     "bel", "Beleg", "aim", "Aimon", "ulf", "Ulfin",
     "reth", "Reth", "ja", "Jared", "ela", "Elas",
     "prork", "Prork", "mort", "Morthil", "gan", "Gantar",

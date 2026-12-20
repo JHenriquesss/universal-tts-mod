@@ -53,11 +53,12 @@ def speak(state, text, voice, default_voice, substitute, notify):
         payload = build_payload(text, substitute)
 
         target_voice = voice or getattr(state, "current_voice", None) or default_voice
-        state.sock.sendall(b"STOP\n")
+        parts = [b"STOP\n"]
         if target_voice:
-            state.sock.sendall(("SET_VOICE:" + str(target_voice) + "\n").encode("utf-8"))
+            parts.append(("SET_VOICE:" + str(target_voice) + "\n").encode("utf-8"))
             state._last_sent_voice = target_voice
-        state.sock.sendall(payload + b"\n")
+        parts.append(payload + b"\n")
+        state.sock.sendall(b"".join(parts))
     except Exception as error:
         notify("TTS falhou: " + str(error))
         state.sock = None

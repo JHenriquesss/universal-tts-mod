@@ -7,7 +7,7 @@ sys_dont_write_bytecode = True
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SAMPLES_DIR = os.path.join(PROJECT_ROOT, "samples")
 VOICE_MAP_SAMPLE = os.path.join(SAMPLES_DIR, "milf_obsession_voice_map.json")
-TARGET_GAME_ROOT = r"D:\Games\MILF_Obsession-0.5.0-pc\MILF_Obsession-0.5.0-pc"
+TARGET_GAME_ROOT = r"D:\Games\MILF_Obsession-0.6.0-pc\MILF_Obsession-0.6.0-pc"
 TARGET_GAME_DIR = os.path.join(TARGET_GAME_ROOT, "game")
 
 
@@ -74,6 +74,8 @@ class TestMilfObsessionVoiceMap(unittest.TestCase):
             "jo", "JO", "Joseph", "joseph",
             # Customer
             "cu", "Customer", "customer", "cub", "Customer B", "cuc",
+            # Steven
+            "st", "ST", "Steven", "steven",
         ]
         for name in males:
             self.assertIn(name, self.voice_map_data, f"Male character {name} missing in voice map")

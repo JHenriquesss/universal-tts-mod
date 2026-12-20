@@ -305,6 +305,117 @@ class EphemeralCacheLifecycleTest(EngineTestBase):
         engine.pipeline.kokoro = mock.Mock(voices={"af_heart": 1, "custom_v": 2})
         self.assertEqual(tts_engines.get_available_voices(engine), ["af_heart", "custom_v"])
 
+    def test_session_cache_uses_ram_lru_without_writing_npy_files_to_disk(self):
+        import numpy as np
+
+        engine, _ = self._make()
+        audio = np.array([0.25, -0.25, 0.5], dtype=np.float32)
+        key = engine._get_cache_key("RAM cached line.", "af_heart", 1.0)
+        engine._save_to_cache(key, audio)
+
+        self.assertEqual([f for f in os.listdir(engine.cache_dir) if f.endswith(".npy")], [])
+        cached = engine._get_from_cache(key)
+        self.assertIsNotNone(cached)
+        np.testing.assert_allclose(cached, audio)
+
+    def test_ram_cache_evicts_oldest_entries_when_over_limit(self):
+        import numpy as np
+
+        engine, _ = self._make()
+        for i in range(4):
+            engine._save_to_cache(f"k{i}", np.full(10, float(i), dtype=np.float32))
+        engine.clean_cache(max_files=2, max_size_mb=10)
+
+        self.assertIsNone(engine._get_from_cache("k0"))
+        self.assertIsNone(engine._get_from_cache("k1"))
+        self.assertIsNotNone(engine._get_from_cache("k2"))
+        self.assertIsNotNone(engine._get_from_cache("k3"))
+
+    def test_playback_worker_reuses_output_stream_across_stop_and_guards_finish_marker(self):
+        import types
+        import numpy as np
+
+        created_streams = []
+
+        class FakeStream:
+            def __init__(self, **kwargs):
+                self.kwargs = kwargs
+                self.active = False
+                self.aborted = 0
+                self.closed = 0
+                self.writes = []
+                created_streams.append(self)
+
+            def start(self):
+                self.active = True
+
+            def abort(self):
+                self.aborted += 1
+                self.active = False
+
+            def stop(self):
+                self.active = False
+
+            def close(self):
+                self.closed += 1
+                self.active = False
+
+            def write(self, data):
+                self.writes.append(len(data))
+
+        fake_sd = types.ModuleType("sounddevice")
+        fake_sd.OutputStream = FakeStream
+        fake_sd.stop = mock.Mock()
+
+        engine, _ = self._make()
+        done_calls = []
+        engine.on_playback_done = lambda: done_calls.append(True)
+
+        with mock.patch.dict(sys.modules, {"sounddevice": fake_sd}), \
+                mock.patch.object(tts_engines.time, "sleep"):
+            engine.audio_queue.put(np.ones(10, dtype=np.float32))
+            engine.audio_queue.put("STOP")
+            engine.audio_queue.put(np.ones(10, dtype=np.float32))
+            engine.audio_queue.put("FINISH_MARKER")
+            engine.audio_queue.put(None)
+            engine._playback_worker()
+
+        self.assertEqual(len(created_streams), 1, "OutputStream should be reused across STOP")
+        self.assertEqual(created_streams[0].aborted, 1)
+        self.assertEqual(created_streams[0].closed, 1)
+        self.assertEqual(done_calls, [True])
+
+    def test_playback_worker_suppresses_finish_marker_when_stopped(self):
+        import types
+
+        fake_sd = types.ModuleType("sounddevice")
+        fake_sd.OutputStream = mock.Mock()
+
+        engine, _ = self._make()
+        done_calls = []
+        engine.on_playback_done = lambda: done_calls.append(True)
+        engine.stop_flag = True
+
+        with mock.patch.dict(sys.modules, {"sounddevice": fake_sd}), \
+                mock.patch.object(tts_engines.time, "sleep"):
+            engine.audio_queue.put("FINISH_MARKER")
+            engine.audio_queue.put(None)
+            engine._playback_worker()
+
+        self.assertEqual(done_calls, [])
+
+    def test_kokoro_stop_does_not_call_global_sounddevice_stop(self):
+        import types
+
+        fake_sd = types.ModuleType("sounddevice")
+        fake_sd.stop = mock.Mock()
+        engine, _ = self._make()
+
+        with mock.patch.dict(sys.modules, {"sounddevice": fake_sd}):
+            engine.stop()
+
+        fake_sd.stop.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

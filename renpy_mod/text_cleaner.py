@@ -35,6 +35,7 @@ SPECIAL_REPLACEMENTS = {
     '♥': '', '♡': '', '❤': '', '🖤': '',
     '☕': '',
     '‑': '-',
+    '\u0581': 'g', '\u0551': 'G',
     '\ufe0e': '', '\ufe0f': '',
     '\u200b': '', '\u200c': '', '\u200d': '', '\ufeff': '',
     '【': '[', '】': ']',
@@ -65,6 +66,8 @@ SLANG_MAP = {
     r"(?<!\w)'er(?!\w)": "her",
     r"(?<!\w)in't(?!\w)": "isn't",
     r"\binnit\b": "isn't it",
+    r"\bA+n{3,}d+\b": "And",
+    r"\bH+m+ph+\b": "humph",
 }
 
 # Gerúndios com o "g" perdido: "thinkin'" -> "thinking".

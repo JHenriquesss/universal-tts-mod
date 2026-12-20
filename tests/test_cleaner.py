@@ -182,6 +182,17 @@ class TestTextCleaner(unittest.TestCase):
         self.assertEqual(TextCleaner.clean("Coffee ☕ break"), "Coffee break")
         self.assertEqual(TextCleaner.clean("Non‑breaking hyphen"), "Non-breaking hyphen")
 
+    def test_armenian_co_homoglyph_and_oov_interjections_are_normalized(self):
+        self.assertEqual(
+            TextCleaner.clean("You've \u0581ot more than enou\u0581h"),
+            "You've got more than enough",
+        )
+        self.assertEqual(
+            TextCleaner.clean("Annnnd there's the red li\u0581hts!"),
+            "And there's the red lights!",
+        )
+        self.assertEqual(TextCleaner.clean("I- Hmmph!"), "I- humph!")
+
 
 if __name__ == "__main__":
     unittest.main()
