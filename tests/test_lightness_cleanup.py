@@ -162,6 +162,7 @@ class TestKokoroOnlyLightnessCleanup(unittest.TestCase):
                 self.assertNotIn(heavy_dependency, line)
             self.assertIsNone(re.search(r"\bkokoro\b(?!-onnx)", line), line)
         self.assertFalse(os.path.exists(os.path.join(ROOT_DIR, "qwen_voice_pro")))
+        self.assertFalse(os.path.exists(os.path.join(RENPY_MOD_DIR, "tts_state.py")))
 
     def test_docs_do_not_claim_removed_runtime_protocols(self):
         readme = read_project_file("README.md")

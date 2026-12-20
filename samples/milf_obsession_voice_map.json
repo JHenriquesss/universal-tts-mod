@@ -250,5 +250,11 @@
   "UK2": "am_onyx",
   "Unknown": "am_onyx",
   "unknown": "am_onyx",
-  "UNKNOWN": "am_onyx"
+  "UNKNOWN": "am_onyx",
+
+  "st": "am_eric",
+  "ST": "am_eric",
+  "Steven": "am_eric",
+  "steven": "am_eric",
+  "STEVEN": "am_eric"
 }

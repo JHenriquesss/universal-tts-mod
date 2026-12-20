@@ -64,10 +64,11 @@ def _assert_clean_exit(test, proc, returncode):
 
 
 def _extract_init_999_python():
+    import re
     with open(os.path.join(RENPY_MOD_DIR, "tts_mod.rpy"), "r", encoding="utf-8") as handle:
         source = handle.read()
-    block = source.split("init 999 python:\n", 1)[1].split("\ninit python:", 1)[0]
-    return textwrap.dedent(block)
+    match = re.search(r"init\s+999\s+python(?:\s+in\s+\w+)?:\n(.*?)\ninit python:", source, re.S)
+    return textwrap.dedent(match.group(1))
 
 
 class HibernationProtocolAndLauncherTest(unittest.TestCase):

@@ -7,12 +7,22 @@ echo   INICIANDO TTS BACKEND E JOGO (RPG MAKER MZ)
 echo ============================================================
 echo.
 
-:: Iniciar o backend em uma nova janela
-start "TTS Backend" cmd /c run_backend.bat
+:: Verificar se o backend ja esta ativo na porta 5050
+echo [*] Verificando conexao TTS na porta 5050...
+netstat -ano | findstr ":5050 " | findstr "LISTENING" >nul
+if not errorlevel 1 (
+    echo [*] Servidor TTS ja esta ativo na porta 5050.
+    goto :start_game
+)
+
+:: Iniciar o backend em uma nova janela (encerra automaticamente ao fechar o jogo)
+start "TTS Backend" cmd /c run_backend.bat --exit-on-disconnect
 
 echo [*] Backend iniciado em nova janela.
 echo [*] Aguardando servidor inicializar...
 timeout /t 3 >nul
+
+:start_game
 
 echo [*] Iniciando o jogo agora...
 echo.

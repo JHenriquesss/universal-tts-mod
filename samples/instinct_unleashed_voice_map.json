@@ -1,0 +1,183 @@
+{
+  "default": "af_heart",
+  "narrator": "af_heart",
+  "Narrator": "af_heart",
+  "None": "af_heart",
+  "player": "af_heart",
+  "Player": "af_heart",
+  "mc": "af_heart",
+  "MC": "af_heart",
+  "[mc_name]": "af_heart",
+  "Jade": "af_heart",
+  "jade": "af_heart",
+  "Джейд": "af_heart",
+  "ctext": "af_heart",
+  "cday": "af_heart",
+  "ja": "af_heart",
+  "???": "af_heart",
+
+  "isa": "af_bella",
+  "Isabella": "af_bella",
+  "Изабэлла": "af_bella",
+
+  "viv": "af_kore",
+  "Viv": "af_kore",
+  "Вив": "af_kore",
+
+  "agr": "af_sarah",
+  "Anna Grace": "af_sarah",
+  "Анна Грейс": "af_sarah",
+
+  "bl": "af_aoede",
+  "Blair": "af_aoede",
+  "Блейр": "af_aoede",
+
+  "ash": "af_jessica",
+  "Ashley": "af_jessica",
+  "Эшли": "af_jessica",
+
+  "ang": "af_sky",
+  "Angie": "af_sky",
+  "Энджи": "af_sky",
+  "an": "af_sky",
+  "Andy": "af_sky",
+  "Энди": "af_sky",
+
+  "sam": "af_river",
+  "Sam": "af_river",
+  "Samantha": "af_river",
+  "Сэм": "af_river",
+
+  "jul": "af_nicole",
+  "Julie": "af_nicole",
+  "Джули": "af_nicole",
+
+  "jas": "af_bella",
+  "Jasmine": "af_bella",
+  "Джасмин": "af_bella",
+
+  "ste": "af_aoede",
+  "Stella": "af_aoede",
+  "Стелла": "af_aoede",
+
+  "ale": "af_kore",
+  "Alex": "af_kore",
+  "Алекс": "af_kore",
+
+  "ivy": "af_jessica",
+  "Ivy": "af_jessica",
+  "Айви": "af_jessica",
+
+  "ev": "af_sarah",
+  "Evelyn": "af_sarah",
+  "Эвелин": "af_sarah",
+
+  "mar": "af_aoede",
+  "Maria": "af_aoede",
+  "Мария": "af_aoede",
+
+  "mi": "af_nicole",
+  "Mia": "af_nicole",
+  "Мия": "af_nicole",
+
+  "su": "af_sarah",
+  "Susan": "af_sarah",
+  "Сьюзан": "af_sarah",
+
+  "le": "af_sky",
+  "Lena": "af_sky",
+  "Лена": "af_sky",
+
+  "let": "af_nicole",
+  "Leticia": "af_nicole",
+  "Летиция": "af_nicole",
+
+  "mad": "af_jessica",
+  "Maddison": "af_jessica",
+  "Мэддисон": "af_jessica",
+
+  "jen": "af_kore",
+  "Jennifer": "af_kore",
+  "Дженнифер": "af_kore",
+
+  "ga": "af_river",
+  "Gaby": "af_river",
+  "Габи": "af_river",
+
+  "ad": "am_adam",
+  "Adam": "am_adam",
+  "Адам": "am_adam",
+
+  "vic": "am_onyx",
+  "Victor": "am_onyx",
+  "Виктор": "am_onyx",
+
+  "car": "am_fenrir",
+  "Carlos": "am_fenrir",
+  "Карлос": "am_fenrir",
+
+  "dw": "am_michael",
+  "Dwayne": "am_michael",
+  "Дуэйн": "am_michael",
+
+  "nat": "am_puck",
+  "Nathan": "am_puck",
+  "Нейтан": "am_puck",
+
+  "er": "am_eric",
+  "Eric": "am_eric",
+  "Эрик": "am_eric",
+
+  "dm": "am_fenrir",
+  "Dmitriy": "am_fenrir",
+  "Дмитрий": "am_fenrir",
+
+  "pl": "am_michael",
+  "Paul": "am_michael",
+  "Пол": "am_michael",
+
+  "oli": "am_onyx",
+  "Olivier": "am_onyx",
+  "Оливье": "am_onyx",
+
+  "mik": "am_adam",
+  "Mike": "am_adam",
+  "Майк": "am_adam",
+
+  "Doctor": "af_aoede",
+  "Доктор": "af_aoede",
+  "Receptionist": "af_sky",
+  "Администратор": "af_sky",
+  "Everyone": "af_bella",
+  "Все": "af_bella",
+  "Alex & Sam": "af_kore",
+  "Angie & Ashley": "af_jessica",
+  "Ashley & Julie": "af_jessica",
+  "Anna and Paul": "af_sarah",
+  "Nate and Lena": "af_sky",
+  "Emi": "af_sarah",
+  "Masked Woman": "af_nicole",
+  "Woman in a mask": "af_nicole",
+  "Journalist": "af_jessica",
+  "Reporter": "af_aoede",
+
+  "Garry": "am_michael",
+  "Гэрри": "am_michael",
+  "Dennings": "am_fenrir",
+  "Gray": "am_onyx",
+  "Bartender": "am_adam",
+  "Driver": "am_eric",
+  "Dude": "am_puck",
+  "Some dude": "am_puck",
+  "Some dude named Shawn": "am_puck",
+  "Faker Jarlson": "am_eric",
+  "Guard": "am_fenrir",
+  "Guard 2": "am_michael",
+  "Security guard": "am_onyx",
+  "Jim": "am_adam",
+  "Pete": "am_eric",
+  "Man in a mask": "am_fenrir",
+  "Thug": "am_fenrir",
+  "Thug 1": "am_fenrir",
+  "Thug 2": "am_michael"
+}

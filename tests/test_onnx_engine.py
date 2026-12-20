@@ -63,6 +63,14 @@ class OnnxPipelineTest(unittest.TestCase):
         class FakeOptions:
             intra_op_num_threads = 0
             inter_op_num_threads = 0
+            enable_cpu_mem_arena = True
+            enable_mem_pattern = True
+
+            def __init__(self):
+                self.config_entries = {}
+
+            def add_session_config_entry(self, key, value):
+                self.config_entries[key] = value
 
         def fake_session(path, sess_options=None, providers=None):
             test.sessions.append((path, sess_options, providers))
@@ -92,6 +100,21 @@ class OnnxPipelineTest(unittest.TestCase):
         self.assertEqual(options.intra_op_num_threads, 2)
         self.assertEqual(options.inter_op_num_threads, 1)
         self.assertEqual(providers, ["CPUExecutionProvider"])
+
+    def test_session_disables_cpu_arena_and_thread_spinning_by_default(self):
+        with mock.patch.dict(os.environ, {"TTS_ONNX_ARENA": ""}):
+            self._pipeline()
+        _path, options, _providers = self.sessions[0]
+        self.assertFalse(options.enable_cpu_mem_arena)
+        self.assertFalse(options.enable_mem_pattern)
+        self.assertEqual(options.config_entries.get("session.intra_op.allow_spinning"), "0")
+
+    def test_session_allows_opting_in_to_cpu_arena(self):
+        with mock.patch.dict(os.environ, {"TTS_ONNX_ARENA": "1"}):
+            self._pipeline()
+        _path, options, _providers = self.sessions[0]
+        self.assertTrue(options.enable_cpu_mem_arena)
+        self.assertTrue(options.enable_mem_pattern)
 
     def test_misaki_phonemes_are_sent_per_sentence_with_clamped_speed(self):
         pipe = self._pipeline()

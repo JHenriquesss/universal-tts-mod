@@ -1,16 +1,10 @@
-################################################################################
 # TTS MOD - VERSÃO FINAL (CARREGAMENTO TARDIO)
-################################################################################
-
-# Usamos init 999 para garantir que o GUI do jogo já terminou de carregar
-init 999 python:
-    import atexit
-    import os
-    import socket
-    import subprocess
-    import sys
-    import threading
-    import time
+# Usamos init 999 in _tts_mod para nao colidir com personagens do jogo (ex.: os)
+init 999 python in _tts_mod:
+    import atexit, os, socket, subprocess, sys, threading, time
+    config = renpy.config
+    persistent = getattr(renpy.store, "persistent", None) or getattr(renpy, "persistent", None)
+    _preferences = getattr(renpy.store, "_preferences", None)
 
     # Os modulos do cliente ficam ao lado do tts_mod.rpy na pasta game/. O
     # Ren'Py nem sempre coloca essa pasta no sys.path, entao ela e adicionada
@@ -68,14 +62,11 @@ init 999 python:
     def _tts_close_socket(sock):
         if not sock:
             return
-        try:
-            sock.shutdown(socket.SHUT_RDWR)
-        except Exception:
-            pass
-        try:
-            sock.close()
-        except Exception:
-            pass
+        for method in ("shutdown", "close"):
+            try:
+                getattr(sock, method)(socket.SHUT_RDWR) if method == "shutdown" else getattr(sock, method)()
+            except Exception:
+                pass
 
     def _tts_flush_pending_speech():
         pending = getattr(tts_state, "pending_speech", None)
@@ -121,9 +112,10 @@ init 999 python:
                     f.close()
                 except Exception:
                     pass
-        tts_state.listening = False
-        tts_state.sock = None
-        tts_state.is_playing = False
+        if tts_state.sock is sock:
+            tts_state.listening = False
+            tts_state.sock = None
+            tts_state.is_playing = False
 
     def tts_notify(message):
         try:
@@ -157,12 +149,16 @@ init 999 python:
             tts_state.sock = None
 
         if tts_state.proc:
+            proc = tts_state.proc
             try:
-                tts_state.proc.terminate()
                 try:
-                    tts_state.proc.wait(timeout=0.5)
+                    proc.wait(timeout=0.8)
                 except Exception:
-                    tts_state.proc.kill()
+                    tts_state.proc.terminate()
+                    try:
+                        tts_state.proc.wait(timeout=0.5)
+                    except Exception:
+                        tts_state.proc.kill()
             except Exception:
                 pass
             tts_state.proc = None
@@ -191,6 +187,10 @@ init 999 python:
         try:
             s.settimeout(timeout)
             s.connect(("127.0.0.1", TTS_PORT))
+            try:
+                s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except Exception:
+                pass
             s.settimeout(None)
         except Exception:
             try:
@@ -242,8 +242,9 @@ init 999 python:
             time.sleep(0.4)
 
         # 3. Abrir o processo se não estiver rodando
-        tts_kill()
-        tts_state.connecting = True
+        with _tts_connect_lock:
+            tts_kill()
+            tts_state.connecting = True
 
         env = os.environ.copy()
         env["TTS_ENGINE"] = TTS_ENGINE
@@ -344,16 +345,13 @@ init 999 python:
         return None
 
     def _tts_resolve_voice(speaker=None):
-        voice_map = getattr(tts_state, "voice_map", {})
-        context_sources = (getattr(renpy, "store", None), getattr(renpy, "persistent", None))
+        sources = (getattr(renpy, "store", None), getattr(renpy, "persistent", None))
         return resolve_voice(
-            speaker=speaker,
-            voice_map=voice_map,
-            player_names=collect_context_names(PLAYER_NAME_KEYS, context_sources),
-            bf_names=collect_context_names(BF_NAME_KEYS, context_sources),
+            speaker=speaker, voice_map=getattr(tts_state, "voice_map", {}),
+            player_names=collect_context_names(PLAYER_NAME_KEYS, sources),
+            bf_names=collect_context_names(BF_NAME_KEYS, sources),
             current_voice=getattr(tts_state, "current_voice", None),
-            default_voice=TTS_VOICE,
-            last_speaker=getattr(renpy.store, "_last_say_who", ""),
+            default_voice=TTS_VOICE, last_speaker=getattr(renpy.store, "_last_say_who", ""),
         )
 
     def tts_speak_once(text, voice=None):
@@ -371,17 +369,9 @@ init 999 python:
     def _tts_install_phone_callback_wrappers():
         install_phone_callback_wrappers(renpy.store, lambda text: tts_speak_once(text), ("Phone_SendSound", "Phone_ReceiveSound"))
 
-    def _send_speed():
-        send_speed(tts_state, tts_notify)
-
-    def tts_increase_speed():
-        increase_speed(tts_state, persistent, tts_notify)
-
-    def tts_decrease_speed():
-        decrease_speed(tts_state, persistent, tts_notify)
-
-    def tts_toggle_auto():
-        toggle_auto(tts_state, persistent, _preferences, tts_notify, lambda: renpy.restart_interaction())
+    def tts_increase_speed(): increase_speed(tts_state, persistent, tts_notify)
+    def tts_decrease_speed(): decrease_speed(tts_state, persistent, tts_notify)
+    def tts_toggle_auto(): toggle_auto(tts_state, persistent, _preferences, tts_notify, lambda: renpy.restart_interaction())
 
     def _tts_wake_audio():
         cur = getattr(tts_state, "current_text", "")
@@ -472,17 +462,24 @@ init 999 python:
     atexit.register(tts_shutdown)
     config.overlay_screens.append("tts_auto_forward_checker")
 
+    _tts_auto_controller = AutoAdvanceController(tts_state, renpy, persistent)
+
+    def tts_auto_advance_tick():
+        _tts_auto_controller.tick()
+
+    for _tts_export in ("tts_state", "tts_connect", "tts_connect_async", "tts_kill", "tts_notify", "tts_status_message", "tts_speak", "tts_speak_once", "tts_start_callback", "tts_increase_speed", "tts_decrease_speed", "tts_toggle_auto", "tts_toggle_audio", "tts_auto_advance_tick"):
+        setattr(renpy.store, _tts_export, globals()[_tts_export])
+
 init python:
     class TTSAutoAdvanceAction(Action):
         def __call__(self):
-            AutoAdvanceController(tts_state, renpy, persistent).tick()
+            tts_auto_advance_tick()
 
 screen tts_auto_forward_checker():
     zorder 100
-    timer 0.1 repeat True action TTSAutoAdvanceAction()
-
     $ current_auto = getattr(tts_state, "auto_forward", False) or getattr(_preferences, "afm_enable", False)
     $ current_tts_audio = getattr(tts_state, "tts_audio_enabled", True)
+    timer (0.1 if current_auto else 0.5) repeat True action TTSAutoAdvanceAction()
     vbox:
         xalign 0.99
         yalign 0.01

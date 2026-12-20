@@ -59,6 +59,8 @@ init python:
             pass
         return str(caption)
 
+    _MOD_LABEL_CACHE = {}
+
     def mod_choice_hints_current_label_name():
         """Nome do label (string) do script onde corre o menu. context().current é tuple na maior parte dos nós."""
         try:
@@ -72,6 +74,9 @@ init python:
             cur = ctx.current
             if isinstance(cur, str) and renpy.game.script.has_label(cur):
                 return cur
+
+            if cur in _MOD_LABEL_CACHE:
+                return _MOD_LABEL_CACHE[cur]
 
             try:
                 cur_node = renpy.game.script.lookup(cur)
@@ -95,7 +100,11 @@ init python:
                 if not isinstance(k, str) or not isinstance(node, ast_mod.Label):
                     continue
                 if block_contains_node(node.block, cur_node):
+                    if len(_MOD_LABEL_CACHE) > 256:
+                        _MOD_LABEL_CACHE.clear()
+                    _MOD_LABEL_CACHE[cur] = k
                     return k
+            _MOD_LABEL_CACHE[cur] = None
         except Exception:
             pass
         return None

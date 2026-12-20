@@ -103,7 +103,7 @@ if not exist "%TTS_RUNTIME%\Scripts\python.exe" (
 "%TTS_RUNTIME%\Scripts\python.exe" -m spacy download en_core_web_sm
 set "RUNTIME_STATUS=%errorlevel%"
 :: Restos do antigo motor PyTorch (runtime criado por versoes anteriores).
-"%TTS_RUNTIME%\Scripts\python.exe" -m pip uninstall -y kokoro torch transformers spacy-curated-transformers curated-transformers curated-tokenizers >nul 2>&1
+"%TTS_RUNTIME%\Scripts\python.exe" -m pip uninstall -y kokoro torch transformers spacy-curated-transformers curated-transformers curated-tokenizers huggingface-hub safetensors tokenizers sympy mpmath networkx hf-xet >nul 2>&1
 if %RUNTIME_STATUS% neq 0 (
     echo [AVISO] Runtime leve incompleto. O backend usara o Python encontrado acima.
 ) else (

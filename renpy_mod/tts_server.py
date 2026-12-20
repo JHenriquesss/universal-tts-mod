@@ -19,36 +19,15 @@ log_path = os.path.join(log_dir, "tts_server.log")
 status_path = os.path.join(log_dir, "tts_ready.txt")
 
 from tts_protocol import (  # noqa: E402
-    CMD_HELLO,
-    CMD_PLAYBACK_DONE,
-    CMD_QUIT,
-    CMD_SET_LANG,
-    CMD_SET_SPEED,
-    CMD_SET_VOICE,
-    CMD_STOP,
-    append_bounded_log,
-    apply_thread_env_limits,
-    configure_windows_stdin_utf8,
-    drain_preserving,
-    has_cli_flag,
-    is_pid_alive,
-    iter_socket_lines,
-    load_json_config,
-    lower_process_priority,
-    normalize_lang_code as _normalize_lang,
-    parse_cli_float_flag,
-    parse_cli_int_flag,
-    parse_speed,
-    preview_text as _preview_text,
-    remove_owned_status,
-    resolve_cpu_threads,
-    resolve_engine_name,
-    resolve_idle_timeout,
-    resolve_server_port,
-    setup_stream_logger,
-    status_has_live_ready,
-    strip_cli_flags,
-    trim_working_set,
+    CMD_HELLO, CMD_PLAYBACK_DONE, CMD_QUIT, CMD_SET_LANG, CMD_SET_SPEED,
+    CMD_SET_VOICE, CMD_STOP, append_bounded_log, apply_thread_env_limits,
+    configure_windows_stdin_utf8, drain_preserving, has_cli_flag, is_pid_alive,
+    iter_socket_lines, load_json_config, lower_process_priority,
+    normalize_lang_code as _normalize_lang, parse_cli_float_flag,
+    parse_cli_int_flag, parse_speed, preview_text as _preview_text,
+    remove_owned_status, resolve_cpu_threads, resolve_engine_name,
+    resolve_idle_timeout, resolve_server_port, setup_stream_logger,
+    status_has_live_ready, strip_cli_flags, trim_working_set,
 )
 
 
@@ -62,8 +41,8 @@ def _log(msg):
 _speech_queue = queue.Queue(maxsize=10)
 _activity = {"last_ts": time.monotonic(), "busy": False}
 DEFAULT_VOICE = "af_heart"
-# Sem falas por esse tempo, a RAM ociosa do backend volta para o Windows.
-IDLE_TRIM_SECONDS = 30.0
+# Sem falas por 5 min (pausa longa real), devolve RAM ociosa sem causar page faults em pausas de leitura.
+IDLE_TRIM_SECONDS = 300.0
 
 # Geracao do STOP: cada fala leva a geracao em que foi enfileirada e cada STOP a
 # avanca. Sem isso, um STOP logo depois de o worker tirar a fala da fila era apagado
@@ -92,6 +71,27 @@ def _enqueue_control_item(item, target_queue=None, timeout=0.5):
     except queue.Full:
         _log(f"control_queue=full dropped={item[0]}")
         return False
+
+
+def _enqueue_speak_item(item, target_queue=None, timeout=1.0):
+    """Enfileira fala descartando a mais antiga (com task_done) quando a fila enche."""
+    q = _speech_queue if target_queue is None else target_queue
+    try:
+        q.put(item, timeout=timeout)
+        return True
+    except queue.Full:
+        _log("speech_queue=full dropped_oldest")
+        try:
+            q.get_nowait()
+            q.task_done()
+        except Exception:
+            pass
+        try:
+            q.put(item, timeout=timeout)
+            return True
+        except queue.Full:
+            _log("speech_queue=full dropped_new")
+            return False
 
 
 def _handle_stop_command(engine, target_queue=None):
@@ -389,6 +389,10 @@ def main():
                     _wait_shutdown_finished()
                     return 0
                 raise
+            try:
+                conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
             _touch_activity()
             _log(f"Conectado por {addr}")
             print(f"[*] Jogo conectado: {addr}")
@@ -455,16 +459,7 @@ def main():
                         if cleaned_text:
                             print(f"\n[TEXTO RECEBIDO] {_preview_text(cleaned_text)}")
                             _log(f"text_preview={_preview_text(cleaned_text)}")
-                            speak_item = ("SPEAK", cleaned_text, _current_generation())
-                            try:
-                                _speech_queue.put(speak_item, timeout=1.0)
-                            except queue.Full:
-                                _log("speech_queue=full dropped_oldest")
-                                try:
-                                    _speech_queue.get_nowait()
-                                except Exception:
-                                    pass
-                                _speech_queue.put(speak_item)
+                            _enqueue_speak_item(("SPEAK", cleaned_text, _current_generation()))
                         else:
                             _log("text_ignored=empty_after_cleaning")
                             print("[!] Texto vazio após limpeza (ignorado)")

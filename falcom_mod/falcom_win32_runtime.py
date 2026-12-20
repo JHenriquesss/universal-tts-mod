@@ -200,9 +200,12 @@ class FalcomWin32RuntimeMixin:
             print("[SPEEDHACK] Processo do jogo não localizado para alternar Speedhack.")
             return False
 
-        old_protect = wintypes.DWORD()
         n = ctypes.c_size_t()
         target_state = (not getattr(self, "speedhack_enabled", False)) if force_state is None else bool(force_state)
+        saved_protects = getattr(self, "_speedhack_old_protects", None)
+        if saved_protects is None:
+            saved_protects = {}
+            self._speedhack_old_protects = saved_protects
 
         try:
             if target_state:
@@ -221,9 +224,11 @@ class FalcomWin32RuntimeMixin:
                     return False
 
                 for addr, _orig, rep in self.TURBO_PATCHES:
-                    self.k32.VirtualProtectEx(
+                    old_protect = wintypes.DWORD()
+                    if self.k32.VirtualProtectEx(
                         h_proc, ctypes.c_void_p(addr), len(rep), PAGE_EXECUTE_READWRITE, ctypes.byref(old_protect)
-                    )
+                    ) and old_protect.value:
+                        saved_protects.setdefault(addr, old_protect.value)
                     self.k32.WriteProcessMemory(
                         h_proc, ctypes.c_void_p(addr), rep, len(rep), ctypes.byref(n)
                     )
@@ -232,11 +237,16 @@ class FalcomWin32RuntimeMixin:
                 print("[SPEEDHACK] >>> Turbo 2x ATIVADO [F1] <<<")
             else:
                 for addr, orig, _rep in self.TURBO_PATCHES:
+                    temp_old = wintypes.DWORD()
+                    self.k32.VirtualProtectEx(
+                        h_proc, ctypes.c_void_p(addr), len(orig), PAGE_EXECUTE_READWRITE, ctypes.byref(temp_old)
+                    )
                     self.k32.WriteProcessMemory(
                         h_proc, ctypes.c_void_p(addr), orig, len(orig), ctypes.byref(n)
                     )
+                    restore_protect = saved_protects.pop(addr, None) or temp_old.value or PAGE_EXECUTE_READ
                     self.k32.VirtualProtectEx(
-                        h_proc, ctypes.c_void_p(addr), len(orig), old_protect, ctypes.byref(old_protect)
+                        h_proc, ctypes.c_void_p(addr), len(orig), restore_protect, ctypes.byref(temp_old)
                     )
                 self.speedhack_enabled = False
                 self._beep(700, 50)

@@ -119,6 +119,16 @@ class OnnxPipeline(object):
         options = rt.SessionOptions()
         options.intra_op_num_threads = resolve_cpu_threads(os.environ.get("TTS_THREADS"))
         options.inter_op_num_threads = 1
+        # Evita o crescimento permanente de ~200 MB da arena de CPU em frases longas
+        # (opt-in via TTS_ONNX_ARENA=1) e desliga o busy-spinning para nao disputar CPU com o jogo.
+        use_arena = str(os.environ.get("TTS_ONNX_ARENA", "")).strip().lower() in ("1", "true", "yes")
+        options.enable_cpu_mem_arena = use_arena
+        options.enable_mem_pattern = use_arena
+        if hasattr(options, "add_session_config_entry"):
+            try:
+                options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+            except Exception:
+                pass
         session = rt.InferenceSession(model_path, sess_options=options, providers=["CPUExecutionProvider"])
         self.kokoro = Kokoro.from_session(session, voices_path)
         self.model = model

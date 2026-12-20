@@ -160,7 +160,15 @@ def install_save_compat_hook(script, config=None, store=None):
     way" ao carregar um save antigo.
     """
     try:
-        if not script or not hasattr(script, "namemap"):
+        # Fallback seguro para config.load_failed_label caso o jogo nao defina
+        if config is not None and not getattr(config, "load_failed_label", None):
+            config.load_failed_label = "_after_load"
+
+        # Previne crash do cPickle no Ren'Py 7 (TypeError: expected string, NoneType found)
+        if store is not None and getattr(store, "save_name", None) is None:
+            store.save_name = ""
+
+        if not script or not hasattr(script, "namemap") or getattr(script, "_tts_save_compat_installed", False):
             return
 
         serial_map = {}
@@ -214,14 +222,7 @@ def install_save_compat_hook(script, config=None, store=None):
 
         script.has_label = compat_has_label
         script.lookup = compat_lookup
-
-        # Fallback seguro para config.load_failed_label caso o jogo nao defina
-        if config is not None and not getattr(config, "load_failed_label", None):
-            config.load_failed_label = "_after_load"
-
-        # Previne crash do cPickle no Ren'Py 7 (TypeError: expected string, NoneType found)
-        if store is not None and getattr(store, "save_name", None) is None:
-            store.save_name = ""
+        script._tts_save_compat_installed = True
     except Exception:
         pass
 

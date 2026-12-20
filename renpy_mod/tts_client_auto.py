@@ -122,6 +122,8 @@ class AutoAdvanceController(object):
         auto_active = getattr(state, "auto_forward", False) or getattr(
             preferences, "afm_enable", False
         )
+        if not auto_active:
+            return
 
         # Watchdog: destrava playback se o audio excedeu o tempo esperado.
         start = getattr(state, "speak_start_time", 0.0)

@@ -636,6 +636,43 @@ class TestFalcomTextHook(unittest.TestCase):
         self.assertLess(hook_lines, 500, "falcom_text_hook.py should stay under 500 lines")
         self.assertLess(win32_lines, 500, "falcom_win32_runtime.py should stay under 500 lines")
 
+    def test_toggle_speedhack_restores_saved_memory_protection(self):
+        import ctypes
+        from falcom_text_hook import FalcomTextHook
+        from falcom_win32_runtime import PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE
+
+        hook = FalcomTextHook(host="127.0.0.1", port=5050)
+        hook._beep = MagicMock()
+        hook._get_target_handle = MagicMock(return_value=1234)
+        fake_k32 = MagicMock()
+        patch_map = {addr: orig for addr, orig, _ in hook.TURBO_PATCHES}
+        protect_calls = []
+
+        def fake_read(_h, addr_ptr, buf, size, _n):
+            raw = patch_map[addr_ptr.value]
+            ctypes.memmove(buf, raw, size)
+            return True
+
+        def fake_protect(_h, addr_ptr, _size, new_protect, old_ptr):
+            protect_calls.append((addr_ptr.value, new_protect))
+            old_ptr._obj.value = PAGE_EXECUTE_READ if new_protect == PAGE_EXECUTE_READWRITE else PAGE_EXECUTE_READWRITE
+            return True
+
+        fake_k32.ReadProcessMemory.side_effect = fake_read
+        fake_k32.VirtualProtectEx.side_effect = fake_protect
+        fake_k32.WriteProcessMemory.return_value = True
+        fake_k32.CloseHandle.return_value = True
+        hook.k32 = fake_k32
+
+        self.assertTrue(hook.toggle_speedhack(force_state=True))
+        self.assertFalse(hook.toggle_speedhack(force_state=False))
+
+        # Ao desativar, nenhuma chamada deve passar protecao 0 e cada endereco restaura PAGE_EXECUTE_READ
+        self.assertTrue(all(prot != 0 for _, prot in protect_calls))
+        for addr, _, _ in hook.TURBO_PATCHES:
+            addr_prots = [prot for a, prot in protect_calls if a == addr]
+            self.assertEqual(addr_prots[-1], PAGE_EXECUTE_READ)
+
 
 if __name__ == "__main__":
     unittest.main()

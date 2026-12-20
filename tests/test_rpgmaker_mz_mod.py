@@ -204,6 +204,14 @@ class TestRpgMakerMzMod(unittest.TestCase):
             with open(cfg_path, "r", encoding="utf-8") as f:
                 self.assertEqual(json.load(f).get("default_voice"), "af_heart")
 
+    def test_launcher_checks_busy_port_and_passes_exit_on_disconnect(self):
+        launcher_path = os.path.join(ROOT_DIR, "rpgmaker_mz_mod", "JOGAR_COM_TTS.bat")
+        with open(launcher_path, "r", encoding="utf-8") as f:
+            launcher = f.read()
+
+        self.assertIn("run_backend.bat --exit-on-disconnect", launcher)
+        self.assertIn("LISTENING", launcher)
+
 
 if __name__ == "__main__":
     unittest.main()

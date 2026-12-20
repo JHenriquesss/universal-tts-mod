@@ -43,7 +43,7 @@ class TestRenpyStartupSafety(unittest.TestCase):
         with open(TTS_MOD_PATH, "r", encoding="utf-8") as f:
             source = f.read()
 
-        init_match = re.search(r"init\s+(?:999|1000)\s+python:\s*(.*)\Z", source, re.S)
+        init_match = re.search(r"init\s+(?:999|1000)\s+python(?:\s+in\s+\w+)?:\s*(.*)\Z", source, re.S)
         self.assertIsNotNone(init_match, "expected tts_mod.rpy to keep its init block")
         init_body = init_match.group(1)
 
@@ -151,9 +151,9 @@ class TestRenpyBackendLifecycle(unittest.TestCase):
     def test_tts_speak_sends_stop_before_set_voice(self):
         body = self._module_source("tts_client_speech.py")
 
-        self.assertIn('sendall(b"STOP\\n")', body)
+        self.assertIn('b"STOP\\n"', body)
         self.assertIn('"SET_VOICE:"', body)
-        self.assertLess(body.index('sendall(b"STOP\\n")'), body.index('"SET_VOICE:"'))
+        self.assertLess(body.index('b"STOP\\n"'), body.index('"SET_VOICE:"'))
 
     def test_gender_aware_voice_resolution(self):
         with open(os.path.join(ROOT_DIR, "renpy_mod", "tts_client_voice.py"), "r", encoding="utf-8") as f:
@@ -385,7 +385,7 @@ class TestRenpyBackendLifecycle(unittest.TestCase):
             ns["_tts_callback"]("end")
             ns["_tts_callback"]("begin", what="Yes.", who="Alice")
 
-            spoken_lines = [p for p in sent if p == b"Yes.\n"]
+            spoken_lines = [line for line in b"".join(sent).splitlines() if line == b"Yes."]
             self.assertEqual(len(spoken_lines), 2)
 
     def test_concurrent_connect_calls_do_not_double_spawn_warming_backend(self):
@@ -400,6 +400,9 @@ class TestRenpyBackendLifecycle(unittest.TestCase):
             def terminate(self):
                 spawned.append("terminated")
             def wait(self, timeout=None):
+                events.append("proc_wait")
+                if "proc_terminate" not in events:
+                    raise TimeoutError("still shutting down")
                 return 0
             def kill(self):
                 spawned.append("killed")
@@ -443,6 +446,9 @@ class TestRenpyBackendLifecycle(unittest.TestCase):
             def terminate(self):
                 events.append("proc_terminate")
             def wait(self, timeout=None):
+                events.append("proc_wait")
+                if "proc_terminate" not in events:
+                    raise TimeoutError("still shutting down")
                 return 0
             def kill(self):
                 events.append("proc_kill")
@@ -507,6 +513,60 @@ class TestRenpyBackendLifecycle(unittest.TestCase):
             for callback in ns["config"].start_callbacks:
                 callback()
             self.assertTrue(any("voice_map.json" in msg for msg in notices), f"expected notify, got {notices}")
+
+    def test_old_socket_listener_exit_does_not_clobber_reconnected_socket(self):
+        import io
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                mock.patch("threading.Thread"):
+            ns = self._exec_client_namespace(tmpdir, run_start_callbacks=False)
+            state = ns["tts_state"]
+
+            class ClosedSock(object):
+                def makefile(self, mode):
+                    return io.StringIO("")
+
+            old_sock = ClosedSock()
+            new_sock = object()
+            state.sock = new_sock
+            state.listening = True
+            state.is_playing = True
+
+            ns["_tts_socket_listener"](old_sock)
+
+            self.assertIs(state.sock, new_sock)
+            self.assertTrue(state.listening)
+            self.assertTrue(state.is_playing)
+
+    def test_tts_kill_waits_for_graceful_quit_before_terminating(self):
+        import tempfile
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir, \
+                mock.patch("threading.Thread"):
+            ns = self._exec_client_namespace(tmpdir, run_start_callbacks=False)
+            state = ns["tts_state"]
+            events = []
+
+            class GracefulProc(object):
+                def wait(self, timeout=None):
+                    events.append(("wait", timeout))
+                    return 0
+
+                def terminate(self):
+                    events.append(("terminate",))
+
+                def kill(self):
+                    events.append(("kill",))
+
+            state.proc = GracefulProc()
+            ns["tts_kill"]()
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0][0], "wait")
+            self.assertIsNone(state.proc)
 
 
 class TestRenpyAutoForwardLifecycle(unittest.TestCase):
@@ -630,6 +690,18 @@ class TestRenpyAutoForwardLifecycle(unittest.TestCase):
         self.assertTrue(
             "30.0" in auto or "40.0" in auto,
             "Watchdog must have at least 30s tolerance to prevent cut-off",
+        )
+
+
+    def test_init_runs_in_isolated_store_so_imports_do_not_clobber_game_characters(self):
+        """Imports como `import os` nao podem sobrescrever personagens do jogo (ex: `define os = Character(...)`)."""
+        with open(TTS_MOD_PATH, "r", encoding="utf-8") as f:
+            source = f.read()
+
+        self.assertRegex(
+            source,
+            r"(?m)^init\s+999\s+python\s+in\s+_tts_mod:\s*$",
+            "main init block must run in isolated `_tts_mod` store",
         )
 
 

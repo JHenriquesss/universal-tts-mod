@@ -201,6 +201,27 @@ class TestTTSClientVoice(unittest.TestCase):
             "am_onyx",
         )
 
+    def test_pf_and_persistent_p_resolve_to_mc_voice(self):
+        from renpy_mod.tts_client_voice import (
+            PLAYER_NAME_KEYS,
+            collect_context_names,
+            resolve_voice,
+        )
+
+        store = FakeStore(pf="CustomHero", p=object())
+        persistent = FakeStore(p="CustomHero")
+        names = collect_context_names(PLAYER_NAME_KEYS, (store, persistent))
+
+        self.assertIn("customhero", names)
+        self.assertEqual(
+            resolve_voice("CustomHero", {"mc": "am_onyx"}, player_names=names),
+            "am_onyx",
+        )
+        self.assertEqual(
+            resolve_voice("CustomHero's Thoughts", {"mc": "am_onyx"}, player_names=names),
+            "am_onyx",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,97 @@
+{
+  "default": "af_heart",
+  "narrator": "af_heart",
+  "Narrator": "af_heart",
+  "NARRATOR": "af_heart",
+  "player": "af_heart",
+  "Player": "af_heart",
+  "mc": "af_heart",
+  "MC": "af_heart",
+  "you": "af_heart",
+  "You": "af_heart",
+  "None": "af_heart",
+
+  "f": "af_heart",
+  "F": "af_heart",
+  "Scarlett": "af_heart",
+  "scarlett": "af_heart",
+  "Scarlett Baker": "af_heart",
+
+  "t": "af_sarah",
+  "T": "af_sarah",
+  "Mrs. Hartel": "af_sarah",
+  "mrs. hartel": "af_sarah",
+  "Hartel": "af_sarah",
+
+  "c": "af_bella",
+  "C": "af_bella",
+  "Candice": "af_bella",
+  "candice": "af_bella",
+
+  "c1": "af_alloy",
+  "C1": "af_alloy",
+  "Stranger": "af_alloy",
+  "stranger": "af_alloy",
+
+  "m": "af_nicole",
+  "M": "af_nicole",
+  "Mother": "af_nicole",
+  "mother": "af_nicole",
+  "Mom": "af_nicole",
+  "mom": "af_nicole",
+
+  "n": "af_aoede",
+  "N": "af_aoede",
+  "Evelyne": "af_aoede",
+  "evelyne": "af_aoede",
+
+  "g": "af_kore",
+  "G": "af_kore",
+  "Alice": "af_kore",
+  "alice": "af_kore",
+
+  "v": "af_river",
+  "V": "af_river",
+  "Ms. Jones": "af_river",
+  "ms. jones": "af_river",
+  "Mrs. Jones": "af_river",
+  "mrs. jones": "af_river",
+  "Jones": "af_river",
+
+  "b": "af_sky",
+  "B": "af_sky",
+  "Beatrice": "af_sky",
+  "beatrice": "af_sky",
+
+  "h": "am_onyx",
+  "H": "am_onyx",
+  "Henry": "am_onyx",
+  "henry": "am_onyx",
+
+  "w": "af_jessica",
+  "W": "af_jessica",
+  "Natalie": "af_jessica",
+  "natalie": "af_jessica",
+
+  "a": "af_bella",
+  "A": "af_bella",
+  "Amanda": "af_bella",
+  "amanda": "af_bella",
+
+  "p": "af_sarah",
+  "P": "af_sarah",
+  "Principal": "af_sarah",
+  "principal": "af_sarah",
+  "Principal Irons": "af_sarah",
+  "principal irons": "af_sarah",
+
+  "r": "af_aoede",
+  "R": "af_aoede",
+  "Rie": "af_aoede",
+  "rie": "af_aoede",
+
+  "n2": "af_kore",
+  "N2": "af_kore",
+  "Patricia": "af_kore",
+  "patricia": "af_kore"
+}
